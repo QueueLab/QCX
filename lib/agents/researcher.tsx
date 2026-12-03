@@ -137,6 +137,12 @@ export async function researcher(
   let fullResponse = ''
   let hasError = false
   let hasAppendedAnswerSection = false
+  let hasClearedInitialSpinner = false
+  const clearInitialSpinner = () => {
+    if (hasClearedInitialSpinner) return
+    uiStream.update(null)
+    hasClearedInitialSpinner = true
+  }
   const answerSection = (
     <Section title="response">
       <BotMessage content={streamText.value} />
@@ -144,6 +150,7 @@ export async function researcher(
   )
   const ensureAnswerMounted = () => {
     if (!hasAppendedAnswerSection) {
+      clearInitialSpinner()
       uiStream.append(answerSection)
       hasAppendedAnswerSection = true
     }
@@ -212,6 +219,7 @@ export async function researcher(
         toolCalls.push(delta)
         responseStarted = false
         onAction?.({ type: 'tool-start', toolCallId: delta.toolCallId, toolName: delta.toolName })
+        clearInitialSpinner()
         break
       case 'tool-result': {
         const toolResult = delta.result as any
@@ -224,6 +232,7 @@ export async function researcher(
           toolResult.mcp_response != null
         ) {
           const placeName = toolResult.mcp_response.location?.place_name
+          clearInitialSpinner()
           uiStream.append(
             <>
               {toolResult.mcp_response.mapUrl && (
@@ -242,6 +251,7 @@ export async function researcher(
           typeof toolResult?.latitude === 'number' &&
           typeof toolResult?.longitude === 'number'
         ) {
+          clearInitialSpinner()
           uiStream.append(
             <MapQueryHandler
               toolOutput={{

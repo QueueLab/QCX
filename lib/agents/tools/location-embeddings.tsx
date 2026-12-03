@@ -163,6 +163,28 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
                     ]
                   ]
                 }
+              } else if (resolvedLatitude !== undefined && resolvedLongitude !== undefined) {
+                // Point-only Mapbox features have no boundary. Use a ~22 km square
+                // around the center so a requested location is still applied.
+                const latitudeDelta = 0.1
+                const longitudeDelta = Math.min(
+                  180,
+                  latitudeDelta / Math.max(Math.cos((resolvedLatitude * Math.PI) / 180), 0.01)
+                )
+                const minX = Math.max(-180, resolvedLongitude - longitudeDelta)
+                const maxX = Math.min(180, resolvedLongitude + longitudeDelta)
+                const minY = Math.max(-90, resolvedLatitude - latitudeDelta)
+                const maxY = Math.min(90, resolvedLatitude + latitudeDelta)
+                resolvedGeometry = {
+                  type: 'Polygon',
+                  coordinates: [[
+                    [minX, minY],
+                    [maxX, minY],
+                    [maxX, maxY],
+                    [minX, maxY],
+                    [minX, minY]
+                  ]]
+                }
               }
             }
           }

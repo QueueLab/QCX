@@ -128,6 +128,60 @@ describe('Location Embeddings Tool', () => {
     }
   })
 
+  it('synthesizes a polygon for Point-only Mapbox results and still runs text search', async () => {
+    const originalFetch = globalThis.fetch
+    const originalMapboxToken = process.env.MAPBOX_ACCESS_TOKEN
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test_mapbox_token'
+    const fetchCalls: Array<{ url: string; options?: RequestInit }> = []
+
+    globalThis.fetch = (async (url: string | URL | Request, options?: RequestInit) => {
+      const urlStr = url.toString()
+      fetchCalls.push({ url: urlStr, options })
+      if (urlStr.includes('api.mapbox.com/geocoding')) {
+        return new Response(JSON.stringify({
+          features: [{ center: [-112.074, 33.4484], geometry: { type: 'Point', coordinates: [-112.074, 33.4484] } }]
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (urlStr.includes('/search-by-text')) {
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      }
+      return new Response('Not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      const tool = locationEmbeddingsTool({
+        uiStream: { append: () => {}, update: () => {} } as any,
+        fullResponse: ''
+      })
+      const result = await tool.execute({
+        query: 'construction sites',
+        location: 'Phoenix, Arizona',
+        apiKey: 'sk_test_api_key'
+      })
+
+      const searchCall = fetchCalls.find(call => call.url.includes('/search-by-text'))
+      expect(searchCall).toBeDefined()
+      const body = JSON.parse(searchCall?.options?.body as string)
+      expect(body.query).toBe('construction sites')
+      expect(body.geometry.type).toBe('Polygon')
+      const ring = body.geometry.coordinates[0]
+      expect(ring).toHaveLength(5)
+      expect(ring[0][0]).toBeLessThan(-112.074)
+      expect(ring[1][0]).toBeGreaterThan(-112.074)
+      expect(ring[0][1]).toBeCloseTo(33.3484, 4)
+      expect(ring[2][1]).toBeCloseTo(33.5484, 4)
+      expect(ring[0]).toEqual(ring[4])
+      expect('error' in result).toBe(false)
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalMapboxToken === undefined) delete process.env.MAPBOX_ACCESS_TOKEN
+      else process.env.MAPBOX_ACCESS_TOKEN = originalMapboxToken
+    }
+  })
+
   it('executes coordinate-based search-by-location query', async () => {
     const mockUiStream = {
       append: () => {},
