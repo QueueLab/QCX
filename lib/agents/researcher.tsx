@@ -232,7 +232,6 @@ export async function researcher(
           toolResult.mcp_response != null
         ) {
           const placeName = toolResult.mcp_response.location?.place_name
-          clearInitialSpinner()
           uiStream.append(
             <>
               {toolResult.mcp_response.mapUrl && (
@@ -251,7 +250,6 @@ export async function researcher(
           typeof toolResult?.latitude === 'number' &&
           typeof toolResult?.longitude === 'number'
         ) {
-          clearInitialSpinner()
           uiStream.append(
             <MapQueryHandler
               toolOutput={{
@@ -278,6 +276,23 @@ export async function researcher(
         streamText.update(fullResponse)
         break
     }
+  }
+  const parsedAnswer = (() => {
+    try {
+      const value = JSON.parse(fullResponse)
+      if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.answer !== 'string') return null
+      const followUp = value.followUp ?? value['follow up']
+      if (followUp !== undefined && typeof followUp !== 'string') return null
+      return [value.answer.trim(), typeof followUp === 'string' && followUp.trim() ? `Follow-up: ${followUp.trim()}` : '']
+        .filter(Boolean)
+        .join('\n\n')
+    } catch {
+      return null
+    }
+  })()
+  if (parsedAnswer !== null) {
+    fullResponse = parsedAnswer
+    streamText.update(fullResponse)
   }
   if (!fullResponse.trim() && toolResponses.length > 0) {
     if (!responseStarted) {

@@ -139,7 +139,7 @@ describe('Location Embeddings Tool', () => {
       fetchCalls.push({ url: urlStr, options })
       if (urlStr.includes('api.mapbox.com/geocoding')) {
         return new Response(JSON.stringify({
-          features: [{ center: [-112.074, 33.4484], geometry: { type: 'Point', coordinates: [-112.074, 33.4484] } }]
+          features: [{ geometry: { type: 'Point', coordinates: [-112.074, 33.4484] } }]
         }), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }
       if (urlStr.includes('/search-by-text')) {
@@ -179,6 +179,31 @@ describe('Location Embeddings Tool', () => {
       globalThis.fetch = originalFetch
       if (originalMapboxToken === undefined) delete process.env.MAPBOX_ACCESS_TOKEN
       else process.env.MAPBOX_ACCESS_TOKEN = originalMapboxToken
+    }
+  })
+
+  it('uses a complete caller coordinate pair over a conflicting location label', async () => {
+    const originalFetch = globalThis.fetch
+    const originalToken = process.env.MAPBOX_ACCESS_TOKEN
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test_mapbox_token'
+    const fetchCalls: Array<{ url: string; options?: RequestInit }> = []
+    globalThis.fetch = (async (url: string | URL | Request, options?: RequestInit) => {
+      fetchCalls.push({ url: url.toString(), options })
+      return new Response(JSON.stringify({ results: [] }), { status: 200 })
+    }) as typeof fetch
+    try {
+      const tool = locationEmbeddingsTool({ uiStream: { append: () => {}, update: () => {} } as any, fullResponse: '' })
+      await tool.execute({ query: 'forests', location: 'Oregon', latitude: 33.4484, longitude: -112.074, apiKey: 'sk_test_api_key' })
+      expect(fetchCalls.some(call => call.url.includes('api.mapbox.com'))).toBe(false)
+      const request = fetchCalls.find(call => call.url.includes('/search-by-text'))
+      const ring = JSON.parse(request?.options?.body as string).geometry.coordinates[0]
+      expect(ring[0][0]).toBeLessThan(-112.074)
+      expect(ring[1][0]).toBeGreaterThan(-112.074)
+      expect(ring[0][1]).toBeCloseTo(33.3484, 4)
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalToken === undefined) delete process.env.MAPBOX_ACCESS_TOKEN
+      else process.env.MAPBOX_ACCESS_TOKEN = originalToken
     }
   })
 
@@ -270,7 +295,7 @@ describe('Location Embeddings Tool', () => {
     }
   })
 
-  it('retries search-by-text without geometry when Embeddings API returns 422 geometry bounds error', async () => {
+  it('returns a location error instead of retrying without geometry after a bounds error', async () => {
     const mockUiStream = {
       append: () => {},
       update: () => {}
@@ -342,22 +367,9 @@ describe('Location Embeddings Tool', () => {
       })
 
       const textSearchCalls = fetchCalls.filter(c => c.url.includes('/search-by-text'))
-      expect(textSearchCalls.length).toBe(2)
-
-      // First request had geometry
-      const firstBody = JSON.parse(textSearchCalls[0].options.body)
-      expect(firstBody.geometry).toBeDefined()
-
-      // Fallback request did NOT have geometry
-      const fallbackBody = JSON.parse(textSearchCalls[1].options.body)
-      expect(fallbackBody.geometry).toBeUndefined()
-      expect(fallbackBody.query).toBe('heavy machinery used to fell timber')
-
-      // Result succeeded with images from fallback
-      if ('error' in result) {
-        throw new Error(`Unexpected tool error: ${result.error}`)
-      }
-      expect(result.images).toEqual(['https://cdn.embeddings.api.lgnd.ai/fallback_thumb.png'])
+      expect(textSearchCalls).toHaveLength(1)
+      expect(JSON.parse(textSearchCalls[0].options.body).geometry).toBeDefined()
+      expect('error' in result && result.error).toContain('outside the selected LGND collection bounds')
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -412,9 +424,9 @@ describe('Location Embeddings Tool', () => {
         apiKey: 'sk_test'
       })
 
-      expect('error' in coordinateResult && coordinateResult.error).toContain('polygon boundary')
+      expect('error' in coordinateResult && coordinateResult.error).toContain('HTTP 500')
       expect('error' in placeResult && placeResult.error).toContain('polygon boundary')
-      expect(fetchCalled).toBe(false)
+      expect(fetchCalled).toBe(true)
     } finally {
       globalThis.fetch = originalFetch
       mapboxNames.forEach((name, index) => {

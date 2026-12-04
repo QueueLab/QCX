@@ -43,7 +43,8 @@ const { researcher } = await import('../lib/agents/researcher')
 async function run(events: any[], prompt = '') {
   streamEvents = events
   const uiUpdates: any[] = []
-  const uiStream = { appended: [] as any[], update: (value: any) => { uiUpdates.push(value) }, append(value: any) { uiStream.appended.push(value) } }
+  const uiEvents: string[] = []
+  const uiStream = { appended: [] as any[], update: (value: any) => { uiUpdates.push(value); uiEvents.push('update') }, append(value: any) { uiStream.appended.push(value); uiEvents.push('append') } }
   const updates: string[] = []
   const doneValues: string[] = []
   const streamHandle = { kind: 'streamable-value' }
@@ -66,7 +67,7 @@ async function run(events: any[], prompt = '') {
     undefined,
     event => actionEvents.push(event)
   )
-  return { result, streamText, uiStream, uiUpdates, messages, updates, doneValues, actionEvents }
+  return { result, streamText, uiStream, uiUpdates, uiEvents, messages, updates, doneValues, actionEvents }
 }
 
 describe('researcher outcome rendering', () => {
@@ -114,6 +115,27 @@ describe('researcher outcome rendering', () => {
       type: 'tool-start', toolCallId: 'search-1', toolName: 'search'
     })
     expect(uiUpdates).toEqual([null])
+  })
+
+  it('clears the spinner on tool-call before mounting tool UI', async () => {
+    const { uiEvents, uiStream } = await run([
+      { type: 'tool-call', toolCallId: 'map-1', toolName: 'geospatialQueryTool', args: {} },
+      {
+        type: 'tool-result', toolCallId: 'map-1', toolName: 'geospatialQueryTool',
+        result: { type: 'MAP_QUERY_TRIGGER', error: null, mcp_response: { location: { place_name: 'Paris' } } }
+      }
+    ])
+    expect(uiEvents.indexOf('update')).toBeLessThan(uiEvents.indexOf('append'))
+    expect(uiStream.appended).toHaveLength(2)
+  })
+
+  it('renders answer and follow-up JSON as readable response text', async () => {
+    const { result, streamText } = await run([{
+      type: 'text-delta',
+      textDelta: JSON.stringify({ answer: 'The climate is changing.', followUp: 'Which region are you interested in?' })
+    }])
+    expect(result.fullResponse).toBe('The climate is changing.\n\nFollow-up: Which region are you interested in?')
+    expect(streamText.current).toBe(result.fullResponse)
   })
 
   it('builds a location fallback when geospatial results have no model text', async () => {

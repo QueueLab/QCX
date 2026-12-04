@@ -78,7 +78,7 @@ export function getDrawnAreaOfInterest(drawnFeatures: ToolProps['drawnFeatures']
 
 export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }: ToolProps) => ({
   description:
-    'Search geospatial satellite/aerial vector embeddings using natural language text queries or coordinates, geocodes place names via Mapbox, and retrieves satellite thumbnail preview URLs',
+    'Search geospatial satellite/aerial vector embeddings using natural language text queries or coordinates, geocodes place names via Mapbox, and retrieves satellite thumbnail preview URLs. A complete caller-supplied latitude/longitude pair defines the search area and takes precedence over location.',
   parameters: locationEmbeddingsQuerySchema,
   execute: async ({
     query,
@@ -102,6 +102,7 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
     const streamResults = createStreamableValue<string>()
     uiStream.append(<LocationEmbeddingsSection result={streamResults.value} />)
 
+    const hasExplicitCoordinates = latitude !== undefined && longitude !== undefined
     let resolvedLatitude = latitude
     let resolvedLongitude = longitude
     let resolvedGeometry: any = null
@@ -117,7 +118,7 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
     }
 
     // If a place location is provided, geocode via Mapbox to extract coordinates/geometry
-    if (location && (resolvedLatitude === undefined || resolvedLongitude === undefined || query)) {
+    if (location && !hasExplicitCoordinates) {
       const mapboxToken =
         process.env.MAPBOX_ACCESS_TOKEN ||
         process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN ||
@@ -137,14 +138,19 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
             const mapboxData = await mapboxRes.json()
             const feature = mapboxData?.features?.[0]
             if (feature) {
+              const featureCenter =
+                Array.isArray(feature.center) && feature.center.length >= 2
+                  ? feature.center
+                  : feature.geometry?.type === 'Point' && Array.isArray(feature.geometry.coordinates)
+                    ? feature.geometry.coordinates
+                    : null
               if (
-                Array.isArray(feature.center) &&
-                feature.center.length >= 2 &&
-                resolvedLatitude === undefined &&
-                resolvedLongitude === undefined
+                featureCenter &&
+                isFiniteCoordinate(featureCenter[0]) &&
+                isFiniteCoordinate(featureCenter[1])
               ) {
-                resolvedLongitude = feature.center[0]
-                resolvedLatitude = feature.center[1]
+                resolvedLongitude = featureCenter[0]
+                resolvedLatitude = featureCenter[1]
               }
 
               if (feature.geometry && feature.geometry.type !== 'Point') {
@@ -191,6 +197,23 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
         } catch (mapboxErr) {
           console.error('Mapbox geocoding error in locationEmbeddingsTool:', mapboxErr)
         }
+      }
+    }
+
+    if (hasExplicitCoordinates && query?.trim()) {
+      // A complete caller-supplied coordinate pair is authoritative, even when a location label is also present.
+      const latitudeDelta = 0.1
+      const longitudeDelta = Math.min(
+        180,
+        latitudeDelta / Math.max(Math.cos((resolvedLatitude! * Math.PI) / 180), 0.01)
+      )
+      const minX = Math.max(-180, resolvedLongitude! - longitudeDelta)
+      const maxX = Math.min(180, resolvedLongitude! + longitudeDelta)
+      const minY = Math.max(-90, resolvedLatitude! - latitudeDelta)
+      const maxY = Math.min(90, resolvedLatitude! + latitudeDelta)
+      resolvedGeometry = {
+        type: 'Polygon',
+        coordinates: [[[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]]]
       }
     }
 
@@ -288,32 +311,12 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
       if (!res.ok) {
         const errorText = await res.text().catch(() => '')
 
-        // If HTTP 422 or validation error occurs on a text search query due to geometry/location bounds,
-        // retry the query without spatial/geometry constraints so semantic search still succeeds.
         const isGeometryBoundsError =
           res.status === 422 ||
           errorText.includes('intersect collection bounds') ||
           errorText.includes('VALIDATION_ERROR')
 
-        if (isTextSearch && isGeometryBoundsError && requestBody.geometry) {
-          console.warn(
-            'Embeddings API geometry bounds error. Retrying search-by-text without spatial geometry constraint.'
-          )
-          const fallbackBody: Record<string, any> = { query, top_k }
-          const fallbackRes = await fetch(searchEndpoint, {
-            method: 'POST',
-            headers,
-            signal: createDeadlineSignal(15_000),
-            body: JSON.stringify(fallbackBody)
-          })
-
-          if (fallbackRes.ok) {
-            apiResponse = await fallbackRes.json()
-          } else {
-            const fallbackErrText = await fallbackRes.text().catch(() => '')
-            errorMsg = `The requested location is outside the selected LGND collection bounds (${effectiveCollectionId}). Retry returned HTTP ${fallbackRes.status}: ${fallbackErrText || fallbackRes.statusText}`
-          }
-        } else if (isGeometryBoundsError) {
+        if (isGeometryBoundsError) {
           errorMsg = `The requested location is outside the selected LGND collection bounds (${effectiveCollectionId}). Choose a collection covering this area or update LGND_COLLECTION_ID.`
         } else {
           errorMsg = `Embeddings API returned HTTP ${res.status}: ${errorText || res.statusText}`
