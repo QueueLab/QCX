@@ -137,6 +137,12 @@ export async function researcher(
   let fullResponse = ''
   let hasError = false
   let hasAppendedAnswerSection = false
+  let hasClearedInitialSpinner = false
+  const clearInitialSpinner = () => {
+    if (hasClearedInitialSpinner) return
+    uiStream.update(null)
+    hasClearedInitialSpinner = true
+  }
   const answerSection = (
     <Section title="response">
       <BotMessage content={streamText.value} />
@@ -144,6 +150,7 @@ export async function researcher(
   )
   const ensureAnswerMounted = () => {
     if (!hasAppendedAnswerSection) {
+      clearInitialSpinner()
       uiStream.append(answerSection)
       hasAppendedAnswerSection = true
     }
@@ -212,6 +219,7 @@ export async function researcher(
         toolCalls.push(delta)
         responseStarted = false
         onAction?.({ type: 'tool-start', toolCallId: delta.toolCallId, toolName: delta.toolName })
+        clearInitialSpinner()
         break
       case 'tool-result': {
         const toolResult = delta.result as any
@@ -268,6 +276,23 @@ export async function researcher(
         streamText.update(fullResponse)
         break
     }
+  }
+  const parsedAnswer = (() => {
+    try {
+      const value = JSON.parse(fullResponse)
+      if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.answer !== 'string') return null
+      const followUp = value.followUp ?? value['follow up']
+      if (followUp !== undefined && typeof followUp !== 'string') return null
+      return [value.answer.trim(), typeof followUp === 'string' && followUp.trim() ? `Follow-up: ${followUp.trim()}` : '']
+        .filter(Boolean)
+        .join('\n\n')
+    } catch {
+      return null
+    }
+  })()
+  if (parsedAnswer !== null) {
+    fullResponse = parsedAnswer
+    streamText.update(fullResponse)
   }
   if (!fullResponse.trim() && toolResponses.length > 0) {
     if (!responseStarted) {

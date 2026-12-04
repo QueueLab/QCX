@@ -183,6 +183,9 @@ async function submit(formData?: FormData, skip?: boolean) {
   if (action === 'generate_report_context') {
     const messagesString = formData?.get('messages');
     if (typeof messagesString !== 'string') {
+      finishTrace(true)
+      isGenerating.done(false)
+      finishUIStreams()
       return { title: 'QCX Intelligence Analysis', summary: 'Automated executive summary is currently unavailable.' };
     }
     try {
@@ -191,6 +194,10 @@ async function submit(formData?: FormData, skip?: boolean) {
     } catch (e) {
       console.error('Failed to parse messages for report context:', e);
       return { title: 'QCX Intelligence Analysis', summary: 'Automated executive summary is currently unavailable.' };
+    } finally {
+      finishTrace()
+      isGenerating.done(false)
+      finishUIStreams()
     }
   }
 

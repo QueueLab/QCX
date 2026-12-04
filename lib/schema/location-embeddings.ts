@@ -11,20 +11,20 @@ export const locationEmbeddingsQuerySchema = z.object({
     .string()
     .optional()
     .describe(
-      'Location name, state, or region to search (e.g. "Oregon", "Phoenix, Arizona", "Sacramento, California")'
+      'Location name, state, or region to search (e.g. "Oregon", "Phoenix, Arizona", "Sacramento, California"). A complete latitude/longitude pair takes precedence and defines the search area.'
     ),
   latitude: z
     .number()
     .min(-90)
     .max(90)
     .optional()
-    .describe('Optional explicit latitude coordinate (-90 to 90)'),
+    .describe('Optional explicit latitude coordinate (-90 to 90). When supplied with longitude, the coordinate pair defines the search area and takes precedence over location.'),
   longitude: z
     .number()
     .min(-180)
     .max(180)
     .optional()
-    .describe('Optional explicit longitude coordinate (-180 to 180)'),
+    .describe('Optional explicit longitude coordinate (-180 to 180). When supplied with latitude, the coordinate pair defines the search area and takes precedence over location.'),
   top_k: z
     .number()
     .int()
