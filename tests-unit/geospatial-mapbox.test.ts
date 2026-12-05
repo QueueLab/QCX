@@ -76,6 +76,7 @@ describe('Mapbox geospatial tool', () => {
           routes: [{
             distance: 25_432,
             duration: 1_860,
+            geometry: { type: 'LineString', coordinates: [[-118.4085, 33.9416], [-118.36, 34.01], [-118.3287, 34.0928]] },
             legs: [{ steps: [{ maneuver: { instruction: 'Head north on World Way' } }, { maneuver: { instruction: 'Arrive at Hollywood' } }] }]
           }]
         }
@@ -85,11 +86,16 @@ describe('Mapbox geospatial tool', () => {
       const result = await runMapboxQuery({ queryType: 'directions', origin: 'LAX', destination: 'Hollywood', mode: 'walking' } as any)
       expect(calls.at(-1)!.pathname).toBe('/directions/v5/mapbox/walking/-118.4085,33.9416;-118.3287,34.0928')
       expect(calls.at(-1)!.searchParams.get('steps')).toBe('true')
+      expect(calls.at(-1)!.searchParams.get('overview')).toBe('full')
+      expect(calls.at(-1)!.searchParams.get('geometries')).toBe('geojson')
       expect(result.route).toMatchObject({
         distanceKm: 25.4,
         durationMin: 31,
         profile: 'walking',
-        steps: ['Head north on World Way', 'Arrive at Hollywood']
+        steps: ['Head north on World Way', 'Arrive at Hollywood'],
+        geometry: { type: 'LineString', coordinates: [[-118.4085, 33.9416], [-118.36, 34.01], [-118.3287, 34.0928]] },
+        originCoordinates: { latitude: 33.9416, longitude: -118.4085 },
+        destinationCoordinates: { latitude: 34.0928, longitude: -118.3287 }
       })
       expect(result.location.place_name).toBe('Hollywood')
     } finally {
@@ -101,7 +107,7 @@ describe('Mapbox geospatial tool', () => {
     process.env.MAPBOX_ACCESS_TOKEN = 'sk.test'
     const { calls, restore } = mockFetch(url => {
       if (url.pathname === '/search/searchbox/v1/forward') return { features: [geocodeFeature('Stop', -118.3, 34.0)] }
-      if (url.pathname.startsWith('/directions/v5/mapbox/driving/')) return { routes: [{ distance: 1000, duration: 120, legs: [] }] }
+      if (url.pathname.startsWith('/directions/v5/mapbox/driving/')) return { routes: [{ distance: 1000, duration: 120, geometry: { type: 'LineString', coordinates: [[-118.3, 34], [-118.2, 34.1]] }, legs: [] }] }
     })
     try {
       const result = await runMapboxQuery({ queryType: 'directions', origin: 'A', destination: 'B', mode: 'transit' } as any)
@@ -146,5 +152,42 @@ describe('Mapbox geospatial tool', () => {
       if (saved.a) process.env.MAPBOX_ACCESS_TOKEN = saved.a
       if (saved.b) process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN = saved.b
     }
+  })
+})
+
+describe('Mapbox geospatial validation and fallbacks', () => {
+  it('does not reverse-geocode direct map results and preserves zero latitude/longitude', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test'
+    const { calls, restore } = mockFetch(url =>
+      url.pathname === '/search/searchbox/v1/forward'
+        ? { features: [geocodeFeature('Null Island', 0, 0)] }
+        : undefined
+    )
+    try {
+      const result = await runMapboxQuery({ queryType: 'map', location: 'Null Island' } as any)
+      expect(calls.map(call => call.pathname)).toEqual(['/search/searchbox/v1/forward'])
+      expect(result.location).toMatchObject({ latitude: 0, longitude: 0 })
+    } finally { restore() }
+  })
+
+  it('returns coordinates when optional reverse geocoding fails', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test'
+    const original = globalThis.fetch
+    globalThis.fetch = (async () => new Response('provider failure', { status: 503 })) as typeof fetch
+    try {
+      const result = await runMapboxQuery({ queryType: 'reverse', coordinates: { latitude: 0, longitude: 0 } } as any)
+      expect(result.location).toEqual({ latitude: 0, longitude: 0 })
+    } finally { globalThis.fetch = original }
+  })
+
+  it('rejects invalid route bounds before contacting directions', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test'
+    const { calls, restore } = mockFetch(url => url.pathname === '/search/geocode/v6/forward'
+      ? { features: [geocodeFeature('Bad', 200, 95)] }
+      : undefined)
+    try {
+      await expect(runMapboxQuery({ queryType: 'directions', origin: 'A', destination: 'B' } as any)).rejects.toThrow('valid origin and destination coordinates')
+      expect(calls.some(call => call.pathname.includes('/directions/'))).toBe(false)
+    } finally { restore() }
   })
 })
