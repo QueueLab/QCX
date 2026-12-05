@@ -94,6 +94,7 @@ export function ActionTracePanel({ trace: stream }: ActionTracePanelProps) {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-medium">{step.label}</span>
                         {step.detail && <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{step.detail}</span>}
+                        {step.toolStatus && <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{step.toolStatus.code || step.toolStatus.status}{step.toolStatus.message ? ` · ${step.toolStatus.message}` : ''}</span>}
                       </span>
                       <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{index + 1}/{steps.length}</span>
                     </div>

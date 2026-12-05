@@ -3,9 +3,13 @@ import { locationEmbeddingsQuerySchema } from '@/lib/schema/location-embeddings'
 import { ToolProps } from '.'
 import { LocationEmbeddingsSection } from '@/components/location-embeddings-section'
 import { createDeadlineSignal } from '@/lib/utils/with-timeout'
+import { bboxPolygon, centroid } from '@turf/turf'
+import { isFiniteCoordinate, isValidLatitude, isValidLongitude } from '@/lib/geo/coordinates'
+import { requestLgnd } from './lgnd-client'
+import { classifyLgndError, extractLgndItems, formatLgndEvidence } from './lgnd-evidence'
+import type { ToolStatus } from '@/lib/types/tool-status'
 
 const DEFAULT_TENANT_ID = 'ten_01a0cd9a20c671b59c2cf55ee847bc66'
-const DEFAULT_COLLECTION_ID = 'col_01a0cd9a20e170daac4573a3f7200000'
 
 export interface IndexedChip {
   chip_id: string
@@ -29,6 +33,8 @@ export interface LocationEmbeddingsSuccessPayload {
   indexedChips: IndexedChip[]
   formattedResult: string
   error?: undefined
+  status: ToolStatus
+  code?: string
 }
 
 export interface LocationEmbeddingsErrorPayload {
@@ -41,13 +47,13 @@ export interface LocationEmbeddingsErrorPayload {
   images?: undefined
   indexedChips?: undefined
   formattedResult?: undefined
+  status: ToolStatus
+  code?: string
 }
 
 export type LocationEmbeddingsResult =
   | LocationEmbeddingsSuccessPayload
   | LocationEmbeddingsErrorPayload
-
-const isFiniteCoordinate = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
 
 /** Uses the most recent user-drawn polygon as the LGND area of interest. */
 export function getDrawnAreaOfInterest(drawnFeatures: ToolProps['drawnFeatures'] = []) {
@@ -61,14 +67,14 @@ export function getDrawnAreaOfInterest(drawnFeatures: ToolProps['drawnFeatures']
         feature.geometry.coordinates[0].length >= 4 &&
         feature.geometry.coordinates[0].every(
           (point: unknown) =>
-            Array.isArray(point) && isFiniteCoordinate(point[0]) && isFiniteCoordinate(point[1])
+            Array.isArray(point) && isValidLongitude(point[0]) && isValidLatitude(point[1])
         )
     )
   if (!polygon) return null
-  const ring: number[][] = polygon.geometry.coordinates[0]
-  const unique = ring.slice(0, -1)
-  const longitude = unique.reduce((sum, p) => sum + p[0], 0) / unique.length
-  const latitude = unique.reduce((sum, p) => sum + p[1], 0) / unique.length
+  const area = polygon.geometry as any
+  const center = centroid(area).geometry.coordinates
+  const longitude = center[0]
+  const latitude = center[1]
   return {
     geometry: { type: 'Polygon', coordinates: polygon.geometry.coordinates },
     latitude,
@@ -157,18 +163,7 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
                 resolvedGeometry = feature.geometry
               } else if (Array.isArray(feature.bbox) && feature.bbox.length === 4) {
                 const [minX, minY, maxX, maxY] = feature.bbox
-                resolvedGeometry = {
-                  type: 'Polygon',
-                  coordinates: [
-                    [
-                      [minX, minY],
-                      [maxX, minY],
-                      [maxX, maxY],
-                      [minX, maxY],
-                      [minX, minY]
-                    ]
-                  ]
-                }
+                resolvedGeometry = bboxPolygon([minX, minY, maxX, maxY]).geometry
               } else if (resolvedLatitude !== undefined && resolvedLongitude !== undefined) {
                 // Point-only Mapbox features have no boundary. Use a ~22 km square
                 // around the center so a requested location is still applied.
@@ -181,16 +176,7 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
                 const maxX = Math.min(180, resolvedLongitude + longitudeDelta)
                 const minY = Math.max(-90, resolvedLatitude - latitudeDelta)
                 const maxY = Math.min(90, resolvedLatitude + latitudeDelta)
-                resolvedGeometry = {
-                  type: 'Polygon',
-                  coordinates: [[
-                    [minX, minY],
-                    [maxX, minY],
-                    [maxX, maxY],
-                    [minX, maxY],
-                    [minX, minY]
-                  ]]
-                }
+                resolvedGeometry = bboxPolygon([minX, minY, maxX, maxY]).geometry
               }
             }
           }
@@ -211,16 +197,13 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
       const maxX = Math.min(180, resolvedLongitude! + longitudeDelta)
       const minY = Math.max(-90, resolvedLatitude! - latitudeDelta)
       const maxY = Math.min(90, resolvedLatitude! + latitudeDelta)
-      resolvedGeometry = {
-        type: 'Polygon',
-        coordinates: [[[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]]]
-      }
+      resolvedGeometry = bboxPolygon([minX, minY, maxX, maxY]).geometry
     }
 
     const effectiveTenantId =
       tenantId || process.env.LGND_TENANT_ID || DEFAULT_TENANT_ID
     const effectiveCollectionId =
-      collectionId || process.env.LGND_COLLECTION_ID || DEFAULT_COLLECTION_ID
+      collectionId !== undefined ? collectionId.trim() : (process.env.LGND_COLLECTION_ID || '').trim()
     const effectiveApiKey =
       apiKey ||
       process.env.LGND_EMBEDDINGS_API_KEY ||
@@ -240,6 +223,8 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
         latitude: resolvedLatitude,
         longitude: resolvedLongitude,
         top_k,
+        status: 'error' as const,
+        code: 'INVALID_REQUEST',
         error:
           'Text search with a location requires a polygon boundary. Provide a place that can be resolved to a boundary or draw an area; for point-based similarity, omit the text query.'
       }
@@ -252,8 +237,15 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
       (resolvedLatitude === undefined || resolvedLongitude === undefined)
     ) {
       const errorPayload = {
+        status: 'error' as const, code: 'INVALID_COORDINATES',
         error: 'Location search requires valid latitude and longitude coordinates.'
       }
+      streamResults.done(JSON.stringify(errorPayload))
+      return errorPayload
+    }
+
+    if (!effectiveCollectionId || !/^col_[A-Za-z0-9]+$/.test(effectiveCollectionId)) {
+      const errorPayload = { query, location, latitude: resolvedLatitude, longitude: resolvedLongitude, top_k, status: 'unconfigured' as const, code: effectiveCollectionId ? 'UNKNOWN_COLLECTION' : 'MISSING_COLLECTION', message: effectiveCollectionId ? 'The configured LGND collection identifier is invalid.' : 'Location embeddings are not configured. Set LGND_COLLECTION_ID.', error: effectiveCollectionId ? 'The configured LGND collection identifier is invalid.' : 'Location embeddings are not configured. Set LGND_COLLECTION_ID.' }
       streamResults.done(JSON.stringify(errorPayload))
       return errorPayload
     }
@@ -265,6 +257,9 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
         latitude: resolvedLatitude,
         longitude: resolvedLongitude,
         top_k,
+        status: 'unconfigured' as const,
+        code: 'MISSING_API_KEY',
+        message: 'Location embeddings are not configured. Set LGND_EMBEDDINGS_API_KEY in the server environment.',
         error: 'Location embeddings are not configured. Set LGND_EMBEDDINGS_API_KEY in the server environment.'
       }
       streamResults.done(JSON.stringify(errorPayload))
@@ -275,88 +270,35 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
       ? `https://embeddings.api.lgnd.ai/v1/tenants/${effectiveTenantId}/collections/${effectiveCollectionId}/search-by-text`
       : `https://embeddings.api.lgnd.ai/v1/tenants/${effectiveTenantId}/collections/${effectiveCollectionId}/search-by-location`
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json'
-    }
-
-    if (effectiveApiKey) {
-      headers['Authorization'] = effectiveApiKey.startsWith('Bearer ')
-        ? effectiveApiKey
-        : `Bearer ${effectiveApiKey}`
-    }
-
     const requestBody: Record<string, any> = { top_k }
 
     if (isTextSearch) {
       requestBody.query = query
-      if (resolvedGeometry) {
-        requestBody.geometry = resolvedGeometry
-      }
+      if (resolvedGeometry) requestBody.geometry = resolvedGeometry
     } else {
       requestBody.latitude = resolvedLatitude
       requestBody.longitude = resolvedLongitude
     }
 
-    let apiResponse: any = null
-    let errorMsg: string | null = null
-
-    try {
-      const res = await fetch(searchEndpoint, {
-        method: 'POST',
-        headers,
-        signal: createDeadlineSignal(15_000),
-        body: JSON.stringify(requestBody)
-      })
-
-      if (!res.ok) {
-        const errorText = await res.text().catch(() => '')
-
-        const isGeometryBoundsError =
-          res.status === 422 ||
-          errorText.includes('intersect collection bounds') ||
-          errorText.includes('VALIDATION_ERROR')
-
-        if (isGeometryBoundsError) {
-          errorMsg = `The requested location is outside the selected LGND collection bounds (${effectiveCollectionId}). Choose a collection covering this area or update LGND_COLLECTION_ID.`
-        } else {
-          errorMsg = `Embeddings API returned HTTP ${res.status}: ${errorText || res.statusText}`
-        }
-      } else {
-        apiResponse = await res.json()
-      }
-    } catch (err: any) {
-      console.error('Location Embeddings API error:', err)
-      errorMsg = `Location Embeddings API error: ${err.message || String(err)}`
-    }
-
-    if (errorMsg) {
+    const response = await requestLgnd({
+      endpoint: searchEndpoint,
+      apiKey: effectiveApiKey,
+      body: requestBody,
+      signal: createDeadlineSignal(15_000)
+    })
+    if (!response.ok) {
+      const classified = classifyLgndError(response.error, effectiveCollectionId)
       const errorPayload = {
-        query,
-        location,
-        latitude: resolvedLatitude,
-        longitude: resolvedLongitude,
-        top_k,
-        error: errorMsg
+        query, location, latitude: resolvedLatitude, longitude: resolvedLongitude, top_k,
+        status: classified.status, code: classified.code, message: classified.message, error: classified.message
       }
       streamResults.done(JSON.stringify(errorPayload))
       return errorPayload
     }
+    const apiResponse: any = response.data
 
-    // Extract items list
-    let itemsList: any[] = []
-    if (Array.isArray(apiResponse)) {
-      itemsList = apiResponse
-    } else if (apiResponse && typeof apiResponse === 'object') {
-      if (Array.isArray(apiResponse.results)) {
-        itemsList = apiResponse.results
-      } else if (Array.isArray(apiResponse.items)) {
-        itemsList = apiResponse.items
-      } else if (Array.isArray(apiResponse.data)) {
-        itemsList = apiResponse.data
-      } else if (Array.isArray(apiResponse.chips)) {
-        itemsList = apiResponse.chips
-      }
-    }
+    // Pure evidence parser keeps response interpretation independent from provider transport.
+    const itemsList = extractLgndItems(apiResponse)
 
     // Limit processing list to top 3
     const topItemsList = itemsList.slice(0, 3)
@@ -381,29 +323,18 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
         if (!imgUrl) {
           try {
             const thumbUrl = `https://embeddings.api.lgnd.ai/v1/chips/${chipId}/thumbnail/url`
-            const thumbHeaders: Record<string, string> = {}
-            if (effectiveApiKey) {
-              thumbHeaders['Authorization'] = effectiveApiKey.startsWith('Bearer ')
-                ? effectiveApiKey
-                : `Bearer ${effectiveApiKey}`
-            }
-
-            const thumbRes = await fetch(thumbUrl, {
+            const thumbResponse = await requestLgnd<Record<string, any>>({
+              endpoint: thumbUrl,
+              apiKey: effectiveApiKey,
               method: 'GET',
-              headers: thumbHeaders,
               signal: createDeadlineSignal(10_000)
             })
-
-            if (thumbRes.ok) {
-              const thumbData = await thumbRes.json()
-              imgUrl =
-                thumbData.url ||
-                thumbData.thumbnailUrl ||
-                thumbData.thumbnail_url ||
-                thumbData.signed_url
+            if (thumbResponse.ok) {
+              const thumbData = thumbResponse.data
+              imgUrl = thumbData.url || thumbData.thumbnailUrl || thumbData.thumbnail_url || thumbData.signed_url
             }
           } catch (thumbErr) {
-            console.error(`Failed to fetch thumbnail URL for chip_id ${chipId}:`, thumbErr)
+            console.warn(`Failed to fetch thumbnail URL for chip_id ${chipId}.`)
           }
         }
 
@@ -432,19 +363,9 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
       })
     }
 
-    const formattedSummary = topItemsList.length > 0
-      ? topItemsList.map((item, idx) => {
-          const chipId = item.chip_id || item.chipId || item.id || `Chip #${idx + 1}`
-          const collection = item.collection || 'N/A'
-          const dt = item.datetime ? item.datetime.split('T')[0] : 'N/A'
-          const score = typeof item.score === 'number' ? item.score.toFixed(4) : item.score || 'N/A'
-          const coords = item.centroid?.coordinates
-            ? `[${item.centroid.coordinates[1]}, ${item.centroid.coordinates[0]}]`
-            : 'N/A'
-          const thumb = item.thumbnail_url ? ` | Image: ${item.thumbnail_url}` : ''
-          return `${idx + 1}. Chip ID: ${chipId} | Collection: ${collection} | Date: ${dt} | Score: ${score} | Centroid: ${coords}${thumb}`
-        }).join('\n')
-      : 'No matches found.'
+    const evidence = formatLgndEvidence(topItemsList)
+    const formattedSummary = evidence.formattedResult
+    const safeIndexedChips = indexedChips
 
     const payload = {
       query,
@@ -456,8 +377,9 @@ export const locationEmbeddingsTool = ({ uiStream, fullResponse, drawnFeatures }
       collectionId: effectiveCollectionId,
       results: apiResponse,
       images: thumbnailImages,
-      indexedChips,
-      formattedResult: formattedSummary
+      indexedChips: safeIndexedChips,
+      formattedResult: formattedSummary,
+      status: 'success' as const
     }
 
     streamResults.done(JSON.stringify(payload))

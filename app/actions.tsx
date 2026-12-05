@@ -136,7 +136,10 @@ async function submit(formData?: FormData, skip?: boolean) {
       publishTrace()
     } else if (event.type === 'tool-complete') {
       const completed = traceState.steps.find(step => step.id === event.toolCallId)
-      if (completed) completed.status = 'complete'
+      if (completed) {
+        completed.status = event.toolStatus?.status === 'error' || event.toolStatus?.status === 'unconfigured' ? 'error' : 'complete'
+        if (event.toolStatus) completed.toolStatus = event.toolStatus
+      }
       activeToolCallIds.delete(event.toolCallId)
       if (activeToolCallIds.size === 0) {
         advanceTrace(

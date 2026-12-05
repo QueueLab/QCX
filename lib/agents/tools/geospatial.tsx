@@ -5,6 +5,8 @@ import { createStreamableUI, createStreamableValue } from 'ai/rsc';
 import { BotMessage } from '@/components/message';
 import { geospatialQuerySchema } from '@/lib/schema/geospatial';
 import { z } from 'zod';
+import { v4 as uuidv4 } from 'uuid';
+import { isValidLatitude, isValidLongitude } from '@/lib/geo/coordinates';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getSelectedModel } from '@/lib/actions/users';
 import { MapProvider } from '@/lib/store/settings';
@@ -82,7 +84,12 @@ export async function runMapboxQuery(params: z.infer<typeof geospatialQuerySchem
     case 'reverse': {
       if (!params.coordinates) throw new Error("'reverse' query requires coordinates");
       const { latitude, longitude } = params.coordinates;
-      const [place] = await reverseGeocode(latitude, longitude, 1);
+      let place: MapboxPlace | undefined
+      try {
+        ;[place] = await reverseGeocode(latitude, longitude, 1)
+      } catch (error) {
+        console.warn('[GeospatialTool] Optional reverse geocode failed; returning coordinates only.')
+      }
       const location = place
         ? { ...toLocation(place), latitude, longitude }
         : { latitude, longitude };
@@ -189,7 +196,7 @@ Returns the best match (name, address, latitude, longitude), additional matches,
             feedbackMessage = `Found location: ${place_name}`;
             uiFeedbackStream.update(feedbackMessage);
             uiFeedbackStream.done();
-            return { type: 'MAP_QUERY_TRIGGER', originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: mcpData, error: null };
+            return { type: 'MAP_QUERY_TRIGGER', mapResultId: uuidv4(), originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: mcpData, error: null };
           }
         }
         throw new Error('No location found by Gemini.');
@@ -198,7 +205,7 @@ Returns the best match (name, address, latitude, longitude), additional matches,
         uiFeedbackStream.update(toolError);
         console.error('[GeospatialTool] Gemini execution failed:', error);
         uiFeedbackStream.done();
-        return { type: 'MAP_QUERY_TRIGGER', originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: null, error: toolError };
+        return { type: 'MAP_QUERY_TRIGGER', mapResultId: uuidv4(), originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: null, error: toolError };
       }
     }
 
@@ -207,7 +214,7 @@ Returns the best match (name, address, latitude, longitude), additional matches,
     if (!getMapboxToken()) {
       const toolError = 'Geospatial functionality is unavailable: MAPBOX_ACCESS_TOKEN is not configured.';
       uiFeedbackStream.done(toolError);
-      return { type: 'MAP_QUERY_TRIGGER', originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: null, error: toolError };
+      return { type: 'MAP_QUERY_TRIGGER', mapResultId: uuidv4(), originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: null, error: toolError };
     }
 
     let mcpData: McpResponse | null = null;
@@ -216,7 +223,7 @@ Returns the best match (name, address, latitude, longitude), additional matches,
     try {
       mcpData = await runMapboxQuery(params);
 
-      if (mapProvider === 'google' && mcpData.location.latitude && mcpData.location.longitude) {
+      if (mapProvider === 'google' && isValidLatitude(mcpData.location.latitude) && isValidLongitude(mcpData.location.longitude)) {
         mcpData.mapUrl = getGoogleStaticMapUrl(mcpData.location.latitude, mcpData.location.longitude) || mcpData.mapUrl;
       }
 
@@ -227,6 +234,6 @@ Returns the best match (name, address, latitude, longitude), additional matches,
       uiFeedbackStream.done(toolError);
     }
 
-    return { type: 'MAP_QUERY_TRIGGER', originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: mcpData, error: toolError };
+    return { type: 'MAP_QUERY_TRIGGER', mapResultId: uuidv4(), originalUserInput: JSON.stringify(params), queryType, timestamp: new Date().toISOString(), mcp_response: mcpData, error: toolError };
   },
 });

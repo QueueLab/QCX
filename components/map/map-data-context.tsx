@@ -14,6 +14,7 @@ export interface CameraState {
 
 export interface MapData {
   targetPosition?: { lat: number; lng: number } | null; // For flying to a location
+  mapResultId?: string | null; // Stable identity for replayable tool results
   cameraState?: CameraState; // For saving camera state
   currentTimezone?: string; // Current timezone identifier
   // TODO: Add other relevant map data types later (e.g., routeGeoJSON, poiList)

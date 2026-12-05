@@ -1,3 +1,5 @@
+import type { ToolStatusResult } from './tool-status'
+
 export type ActionTraceStatus = 'active' | 'complete' | 'error'
 
 export interface ActionTraceStep {
@@ -5,6 +7,7 @@ export interface ActionTraceStep {
   label: string
   detail?: string
   status: ActionTraceStatus
+  toolStatus?: ToolStatusResult
 }
 
 export interface ActionTrace {
@@ -15,5 +18,5 @@ export interface ActionTrace {
 
 export type ActionTraceEvent =
   | { type: 'tool-start'; toolCallId: string; toolName: string }
-  | { type: 'tool-complete'; toolCallId: string }
+  | { type: 'tool-complete'; toolCallId: string; toolStatus?: ToolStatusResult }
   | { type: 'response-start' }

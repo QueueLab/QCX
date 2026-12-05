@@ -1,4 +1,12 @@
-import { describe, expect, it, mock } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it, mock } from 'bun:test'
+
+mock.module('@/components/location-embeddings-section', () => ({ LocationEmbeddingsSection: () => null }))
+const originalCollectionId = process.env.LGND_COLLECTION_ID
+beforeAll(() => { process.env.LGND_COLLECTION_ID = 'col_test' })
+afterAll(() => {
+  if (originalCollectionId === undefined) delete process.env.LGND_COLLECTION_ID
+  else process.env.LGND_COLLECTION_ID = originalCollectionId
+})
 
 mock.module('ai/rsc', () => ({
   createStreamableValue: (val: any) => ({
@@ -370,6 +378,7 @@ describe('Location Embeddings Tool', () => {
       expect(textSearchCalls).toHaveLength(1)
       expect(JSON.parse(textSearchCalls[0].options.body).geometry).toBeDefined()
       expect('error' in result && result.error).toContain('outside the selected LGND collection bounds')
+      expect('code' in result && result.code).toBe('COLLECTION_BOUNDS')
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -598,5 +607,36 @@ describe('Location Embeddings Tool with drawn areas', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+})
+
+describe('LGND shared status and transport', () => {
+  it('does not make a request for an explicitly missing collection', async () => {
+    const oldFetch = globalThis.fetch
+    const oldKey = process.env.LGND_EMBEDDINGS_API_KEY
+    delete process.env.LGND_EMBEDDINGS_API_KEY
+    let called = false
+    globalThis.fetch = (async () => { called = true; return new Response('{}') }) as typeof fetch
+    try {
+      const tool = locationEmbeddingsTool({ uiStream: { append: () => {}, update: () => {} } as any, fullResponse: '' })
+      const result = await tool.execute({ query: 'forests', collectionId: '', apiKey: 'key' })
+      expect(result.status).toBe('unconfigured')
+      expect('code' in result && result.code).toBe('MISSING_COLLECTION')
+      expect(called).toBe(false)
+    } finally { globalThis.fetch = oldFetch; if (oldKey !== undefined) process.env.LGND_EMBEDDINGS_API_KEY = oldKey }
+  })
+
+  it('classifies unrelated HTTP 422 errors generically and redacts credentials', async () => {
+    const { classifyLgndError } = await import('../lib/agents/tools/lgnd-evidence')
+    const result = classifyLgndError({ status: 422, body: 'bad query' }, 'test-collection')
+    expect(result.code).toBe('VALIDATION_ERROR')
+    const { requestLgnd } = await import('../lib/agents/tools/lgnd-client')
+    const oldFetch = globalThis.fetch
+    globalThis.fetch = (async () => new Response('Authorization: Bearer sk_hidden', { status: 401 })) as typeof fetch
+    try {
+      const response = await requestLgnd({ endpoint: 'https://example.test', apiKey: 'sk_hidden' })
+      expect(response.ok).toBe(false)
+      if (!response.ok) expect(response.error.body).not.toContain('sk_hidden')
+    } finally { globalThis.fetch = oldFetch }
   })
 })

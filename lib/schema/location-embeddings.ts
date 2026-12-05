@@ -38,12 +38,17 @@ export const locationEmbeddingsQuerySchema = z.object({
     .describe('Optional tenant ID for the embeddings API'),
   collectionId: z
     .string()
+    .regex(/^col_[A-Za-z0-9]+$/, 'Collection IDs must use the LGND col_ identifier format.')
     .optional()
     .describe('Optional collection ID for the embeddings API'),
   apiKey: z
     .string()
     .optional()
     .describe('Optional API key override for the embeddings API')
+}).superRefine((value, ctx) => {
+  if ((value.latitude === undefined) !== (value.longitude === undefined)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['latitude'], message: 'Latitude and longitude must be supplied together.' })
+  }
 })
 
 export type LocationEmbeddingsQuery = z.infer<typeof locationEmbeddingsQuerySchema>

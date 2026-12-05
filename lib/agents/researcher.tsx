@@ -225,7 +225,7 @@ export async function researcher(
         const toolResult = delta.result as any
         if (!toolResult || (typeof toolResult === 'object' && toolResult.error)) hasError = true
         toolResponses.push(delta)
-        onAction?.({ type: 'tool-complete', toolCallId: delta.toolCallId })
+        onAction?.({ type: 'tool-complete', toolCallId: delta.toolCallId, toolStatus: typeof toolResult?.status === 'string' ? { status: toolResult.status, code: toolResult.code, message: toolResult.error } : undefined })
         if (
           delta.toolName === 'geospatialQueryTool' &&
           toolResult?.type === 'MAP_QUERY_TRIGGER' &&

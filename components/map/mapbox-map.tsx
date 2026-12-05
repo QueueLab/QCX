@@ -548,7 +548,7 @@ export const Mapbox: React.FC<{ position?: { latitude: number; longitude: number
 
   // Handle position updates from props
   useEffect(() => {
-    if (map.current && position?.latitude && position?.longitude && mapType === MapToggleEnum.RealTimeMode) {
+    if (map.current && typeof position?.latitude === 'number' && typeof position?.longitude === 'number' && mapType === MapToggleEnum.RealTimeMode) {
       updateMapPosition(position.latitude, position.longitude)
     }
   }, [position, updateMapPosition, mapType])
