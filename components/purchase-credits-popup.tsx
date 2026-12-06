@@ -38,7 +38,7 @@ export function PurchaseCreditsPopup({ isOpen, onClose }: PurchaseCreditsPopupPr
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-[425px] rounded-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <button
@@ -55,10 +55,10 @@ export function PurchaseCreditsPopup({ isOpen, onClose }: PurchaseCreditsPopupPr
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
-          <div className="p-4 border rounded-lg bg-muted/50">
+          <div className="p-4 border rounded-xl bg-muted/50">
             <div className="flex items-center justify-between mb-4">
               <p className="font-medium">Standard Tier</p>
-              <p className="font-bold">$500/year</p>
+              <p className="font-bold">€500/year</p>
             </div>
             <ul className="space-y-2">
               {features.map((feature, index) => (
