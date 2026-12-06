@@ -58,7 +58,7 @@ export function PurchaseCreditsPopup({ isOpen, onClose }: PurchaseCreditsPopupPr
           <div className="p-4 border rounded-lg bg-muted/50">
             <div className="flex items-center justify-between mb-4">
               <p className="font-medium">Standard Tier</p>
-              <p className="font-bold">$500/year</p>
+              <p className="font-bold">€500/year</p>
             </div>
             <ul className="space-y-2">
               {features.map((feature, index) => (
