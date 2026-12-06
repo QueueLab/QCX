@@ -22,6 +22,8 @@ export function LocationEmbeddingsSection({ result }: LocationEmbeddingsSectionP
   let images: string[] = []
   let rawResultText = ''
   let hasError = false
+  let status = ''
+  let statusCode = ''
   let parsedResultsList: any[] = []
 
   if (data) {
@@ -29,11 +31,13 @@ export function LocationEmbeddingsSection({ result }: LocationEmbeddingsSectionP
       const parsedJson = JSON.parse(data)
       latitude = parsedJson.latitude
       longitude = parsedJson.longitude
+      status = typeof parsedJson.status === 'string' ? parsedJson.status : ''
+      statusCode = typeof parsedJson.code === 'string' ? parsedJson.code : ''
       if (Array.isArray(parsedJson.images)) {
         images = parsedJson.images
       }
 
-      if (parsedJson.error) {
+      if (parsedJson.error || status === 'error' || status === 'unconfigured') {
         hasError = true
         rawResultText = parsedJson.error
       } else {
@@ -104,7 +108,7 @@ export function LocationEmbeddingsSection({ result }: LocationEmbeddingsSectionP
       {!pending && data ? (
         <>
           <Section size="sm" className="pt-2 pb-0">
-            <ToolBadge tool="locationEmbeddingsQuery">{badgeText}</ToolBadge>
+            <ToolBadge tool="locationEmbeddingsQuery">{badgeText}{statusCode ? ` · ${statusCode}` : status ? ` · ${status}` : ""}</ToolBadge>
           </Section>
 
           {images && images.length > 0 && (
