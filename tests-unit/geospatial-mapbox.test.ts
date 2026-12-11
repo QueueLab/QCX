@@ -112,6 +112,73 @@ describe('Mapbox geospatial tool', () => {
     }
   })
 
+  it('maps a "latitude, longitude" location at those exact coordinates instead of searching for the text', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'sk.test'
+    const { calls, restore } = mockFetch(url => {
+      if (url.pathname.endsWith('/forward')) return { features: [] }
+      if (url.pathname === '/search/geocode/v6/reverse') return { features: [geocodeFeature('Murrieta', -117.2, 33.55)] }
+    })
+    try {
+      for (const queryType of ['map', 'geocode']) {
+        calls.length = 0
+        const result = await runMapboxQuery({ queryType, location: '33.458590, -117.208541' } as any)
+        expect(calls.map(c => c.pathname)).toEqual(['/search/geocode/v6/reverse'])
+        expect(calls[0].searchParams.get('latitude')).toBe('33.45859')
+        expect(calls[0].searchParams.get('longitude')).toBe('-117.208541')
+        expect(result.location).toMatchObject({ place_name: 'Murrieta', latitude: 33.45859, longitude: -117.208541 })
+        expect(result.results).toHaveLength(1)
+      }
+    } finally {
+      restore()
+    }
+  })
+
+  it('still returns the coordinates when the reverse lookup for a coordinate location fails', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'sk.test'
+    const { calls, restore } = mockFetch(() => undefined)
+    try {
+      const result = await runMapboxQuery({ queryType: 'map', location: '-6.1661,39.2077' } as any)
+      expect(calls.map(c => c.pathname)).toEqual(['/search/geocode/v6/reverse'])
+      expect(result.location).toMatchObject({ place_name: '-6.1661, 39.2077', latitude: -6.1661, longitude: 39.2077 })
+    } finally {
+      restore()
+    }
+  })
+
+  it('routes from a coordinate origin without geocoding it as text', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'sk.test'
+    const { calls, restore } = mockFetch(url => {
+      if (url.pathname === '/search/geocode/v6/reverse') return { features: [] }
+      if (url.pathname === '/search/searchbox/v1/forward') {
+        return url.searchParams.get('q') === 'Temecula' ? { features: [geocodeFeature('Temecula', -117.15, 33.49)] } : { features: [] }
+      }
+      if (url.pathname.startsWith('/directions/v5/mapbox/driving/')) return { routes: [{ distance: 9000, duration: 600, legs: [] }] }
+    })
+    try {
+      const result = await runMapboxQuery({ queryType: 'directions', origin: '33.458590, -117.208541', destination: 'Temecula' } as any)
+      expect(calls.filter(c => c.pathname.endsWith('/forward')).map(c => c.searchParams.get('q'))).toEqual(['Temecula'])
+      expect(calls.at(-1)!.pathname).toBe('/directions/v5/mapbox/driving/-117.208541,33.45859;-117.15,33.49')
+      expect(result.route).toMatchObject({ distanceKm: 9, origin: '33.45859, -117.208541', destination: 'Temecula, Somewhere' })
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps searching text that only looks like an out-of-range coordinate pair', async () => {
+    process.env.MAPBOX_ACCESS_TOKEN = 'sk.test'
+    const { calls, restore } = mockFetch(url =>
+      url.pathname === '/search/searchbox/v1/forward' ? { features: [geocodeFeature('Somewhere', 10, 20)] } : undefined
+    )
+    try {
+      const result = await runMapboxQuery({ queryType: 'geocode', location: '120.5, 45.2' } as any)
+      expect(calls.map(c => c.pathname)).toEqual(['/search/searchbox/v1/forward'])
+      expect(calls[0].searchParams.get('q')).toBe('120.5, 45.2')
+      expect(result.location.place_name).toBe('Somewhere')
+    } finally {
+      restore()
+    }
+  })
+
   it('never puts a secret token into the static map URL', async () => {
     const saved = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN
     process.env.MAPBOX_ACCESS_TOKEN = 'sk.secret'

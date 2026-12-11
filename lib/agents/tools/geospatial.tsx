@@ -48,7 +48,37 @@ const toLocation = (place: MapboxPlace): Location => ({
   address: place.address
 });
 
+// A "latitude, longitude" pair such as "33.458590, -117.208541" (e.g. an embedding chip centroid).
+const COORDINATE_TEXT = /^\s*([-+]?\d{1,3}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$/;
+
+function parseCoordinateText(text: string): { latitude: number; longitude: number } | null {
+  const match = COORDINATE_TEXT.exec(text);
+  if (!match) return null;
+  const latitude = Number(match[1]);
+  const longitude = Number(match[2]);
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  return { latitude, longitude };
+}
+
+/**
+ * Coordinates are already a location: forward search treats them as free text and finds nothing,
+ * so keep the exact point and only use a reverse lookup to label it.
+ */
+async function placeAtCoordinates(latitude: number, longitude: number): Promise<MapboxPlace> {
+  let place: MapboxPlace | undefined;
+  try {
+    [place] = await reverseGeocode(latitude, longitude, 1);
+  } catch (error) {
+    console.warn('[GeospatialTool] Reverse geocode failed; using the coordinates as given:', error);
+  }
+  return place
+    ? { ...place, latitude, longitude }
+    : { name: `${latitude}, ${longitude}`, latitude, longitude };
+}
+
 async function resolvePlace(text: string): Promise<MapboxPlace> {
+  const coordinates = parseCoordinateText(text);
+  if (coordinates) return placeAtCoordinates(coordinates.latitude, coordinates.longitude);
   const [place] = await searchPlaces(text, { limit: 1 });
   if (!place || typeof place.latitude !== 'number' || typeof place.longitude !== 'number') {
     throw new Error(`Could not find a location matching "${text}".`);
@@ -107,6 +137,15 @@ export async function runMapboxQuery(params: z.infer<typeof geospatialQuerySchem
     default: {
       const text = params.location || params.query;
       if (!text) throw new Error(`'${queryType}' query requires location`);
+      const coordinates = parseCoordinateText(text);
+      if (coordinates) {
+        const place = await placeAtCoordinates(coordinates.latitude, coordinates.longitude);
+        return {
+          location: toLocation(place),
+          results: [toLocation(place)],
+          mapUrl: params.includeMap === false ? undefined : getStaticMapUrl([place])
+        };
+      }
       // Search Box covers landmarks/POIs as well as addresses and places; it falls back to Geocoding v6.
       const places = await searchPlaces(text, { limit: queryType === 'map' ? 1 : maxResults, proximity });
       if (places.length === 0) throw new Error(`Could not find a location matching "${text}".`);
@@ -131,7 +170,7 @@ export const geospatialTool = ({
 }) => ({
   description: `Location tool backed by Mapbox. Use it for any query about places, addresses, landmarks, businesses/POIs, "near me" searches, coordinates, distances, routes or directions.
 - 'search': find POIs/businesses (set query; optional coordinates as proximity, maxResults)
-- 'geocode' / 'map': resolve a place name or address to coordinates and show it on the map (set location)
+- 'geocode' / 'map': resolve a place name, address or "latitude, longitude" pair and show it on the map (set location)
 - 'reverse': convert coordinates to an address (set coordinates)
 - 'directions' / 'distance': route distance and travel time between two places (set origin, destination, optional mode)
 Returns the best match (name, address, latitude, longitude), additional matches, and route details when applicable.`,
