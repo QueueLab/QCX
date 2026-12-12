@@ -323,7 +323,7 @@ export const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({ messages, i
             {!isFocused && !input && !selectedFile && !isUploading && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <span className="text-sm font-medium bg-gradient-to-r from-muted-foreground/50 via-foreground/80 to-muted-foreground/50 bg-[length:200%_auto] bg-clip-text text-transparent animate-shimmer select-none">
-                  explore
+                  hello world
                 </span>
               </div>
             )}
