@@ -17,6 +17,7 @@ import { MapProvider } from '@/lib/store/settings'
 import { DrawnFeature } from './resolution-search'
 import { getSelectedModel } from '@/lib/actions/users'
 import { AI_REQUEST_TIMEOUT_MS, createDeadlineSignal } from '@/lib/utils/with-timeout'
+import type { ActionTraceEvent } from '@/lib/types/action-trace'
 
 // This magic tag lets us write raw multi-line strings with backticks, arrows, etc.
 const raw = String.raw
@@ -130,11 +131,18 @@ export async function researcher(
   messages: CoreMessage[],
   mapProvider: MapProvider,
   useSpecificModel?: boolean,
-  drawnFeatures?: DrawnFeature[]
+  drawnFeatures?: DrawnFeature[],
+  onAction?: (event: ActionTraceEvent) => void
 ) {
   let fullResponse = ''
   let hasError = false
   let hasAppendedAnswerSection = false
+  let hasClearedInitialSpinner = false
+  const clearInitialSpinner = () => {
+    if (hasClearedInitialSpinner) return
+    uiStream.update(null)
+    hasClearedInitialSpinner = true
+  }
   const answerSection = (
     <Section title="response">
       <BotMessage content={streamText.value} />
@@ -142,6 +150,7 @@ export async function researcher(
   )
   const ensureAnswerMounted = () => {
     if (!hasAppendedAnswerSection) {
+      clearInitialSpinner()
       uiStream.append(answerSection)
       hasAppendedAnswerSection = true
     }
@@ -190,13 +199,17 @@ export async function researcher(
     messages,
     tools: getTools({ uiStream, fullResponse, mapProvider, selectedModel, drawnFeatures }),
   })
-  uiStream.update(null) // remove spinner
   const toolCalls: ToolCallPart[] = []
   const toolResponses: ToolResultPart[] = []
+  let responseStarted = false
   for await (const delta of result.fullStream) {
     switch (delta.type) {
       case 'text-delta':
         if (delta.textDelta) {
+          if (delta.textDelta.trim() && !responseStarted) {
+            responseStarted = true
+            onAction?.({ type: 'response-start' })
+          }
           if (delta.textDelta.trim()) ensureAnswerMounted()
           fullResponse += delta.textDelta
           streamText.update(fullResponse)
@@ -204,11 +217,15 @@ export async function researcher(
         break
       case 'tool-call':
         toolCalls.push(delta)
+        responseStarted = false
+        onAction?.({ type: 'tool-start', toolCallId: delta.toolCallId, toolName: delta.toolName })
+        clearInitialSpinner()
         break
       case 'tool-result': {
         const toolResult = delta.result as any
         if (!toolResult || (typeof toolResult === 'object' && toolResult.error)) hasError = true
         toolResponses.push(delta)
+        onAction?.({ type: 'tool-complete', toolCallId: delta.toolCallId, toolStatus: typeof toolResult?.status === 'string' ? { status: toolResult.status, code: toolResult.code, message: toolResult.error } : undefined })
         if (
           delta.toolName === 'geospatialQueryTool' &&
           toolResult?.type === 'MAP_QUERY_TRIGGER' &&
@@ -260,7 +277,28 @@ export async function researcher(
         break
     }
   }
+  const parsedAnswer = (() => {
+    try {
+      const value = JSON.parse(fullResponse)
+      if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.answer !== 'string') return null
+      const followUp = value.followUp ?? value['follow up']
+      if (followUp !== undefined && typeof followUp !== 'string') return null
+      return [value.answer.trim(), typeof followUp === 'string' && followUp.trim() ? `Follow-up: ${followUp.trim()}` : '']
+        .filter(Boolean)
+        .join('\n\n')
+    } catch {
+      return null
+    }
+  })()
+  if (parsedAnswer !== null) {
+    fullResponse = parsedAnswer
+    streamText.update(fullResponse)
+  }
   if (!fullResponse.trim() && toolResponses.length > 0) {
+    if (!responseStarted) {
+      responseStarted = true
+      onAction?.({ type: 'response-start' })
+    }
     const fallback: string[] = []
     for (const toolResponse of toolResponses) {
       const output = (toolResponse as any).result
@@ -294,6 +332,10 @@ export async function researcher(
     streamText.update(fullResponse)
   }
   if (!fullResponse.trim() && toolResponses.length === 0) {
+    if (!responseStarted) {
+      responseStarted = true
+      onAction?.({ type: 'response-start' })
+    }
     fullResponse = 'No response was generated. Please try again.'
     streamText.update(fullResponse)
   }

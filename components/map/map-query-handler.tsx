@@ -19,6 +19,9 @@ interface GeospatialToolOutput {
   type: string; // e.g., "MAP_QUERY_TRIGGER"
   originalUserInput: string;
   timestamp: string;
+  mapResultId?: string;
+  queryType?: string;
+  error?: string | null;
   mcp_response: McpResponseData | null;
 }
 
@@ -39,11 +42,12 @@ export const MapQueryHandler: React.FC<MapQueryHandlerProps> = ({ toolOutput }) 
         setMapData(prevData => ({
           ...prevData,
           targetPosition: { lat: latitude, lng: longitude },
+          mapResultId: toolOutput.mapResultId || toolOutput.timestamp || 'legacy-map-result',
           // Optionally store more info from mcp_response if needed by MapboxMap component later
           mapFeature: {
-            place_name, 
-            // Potentially add mapUrl or other details from toolOutput.mcp_response
-            mapUrl: toolOutput.mcp_response?.mapUrl 
+            place_name,
+            mapResultId: toolOutput.mapResultId || toolOutput.timestamp || 'legacy-map-result',
+            mapUrl: toolOutput.mcp_response?.mapUrl
           } 
         }));
       } else {
@@ -52,7 +56,8 @@ export const MapQueryHandler: React.FC<MapQueryHandlerProps> = ({ toolOutput }) 
         setMapData(prevData => ({
           ...prevData,
           targetPosition: null,
-          mapFeature: null
+          mapFeature: null,
+          mapResultId: toolOutput.mapResultId || toolOutput.timestamp || 'legacy-map-result'
         }));
       }
     } else {

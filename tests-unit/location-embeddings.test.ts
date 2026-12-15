@@ -1,4 +1,12 @@
-import { describe, expect, it, mock } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it, mock } from 'bun:test'
+
+mock.module('@/components/location-embeddings-section', () => ({ LocationEmbeddingsSection: () => null }))
+const originalCollectionId = process.env.LGND_COLLECTION_ID
+beforeAll(() => { process.env.LGND_COLLECTION_ID = 'col_test' })
+afterAll(() => {
+  if (originalCollectionId === undefined) delete process.env.LGND_COLLECTION_ID
+  else process.env.LGND_COLLECTION_ID = originalCollectionId
+})
 
 mock.module('ai/rsc', () => ({
   createStreamableValue: (val: any) => ({
@@ -128,6 +136,85 @@ describe('Location Embeddings Tool', () => {
     }
   })
 
+  it('synthesizes a polygon for Point-only Mapbox results and still runs text search', async () => {
+    const originalFetch = globalThis.fetch
+    const originalMapboxToken = process.env.MAPBOX_ACCESS_TOKEN
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test_mapbox_token'
+    const fetchCalls: Array<{ url: string; options?: RequestInit }> = []
+
+    globalThis.fetch = (async (url: string | URL | Request, options?: RequestInit) => {
+      const urlStr = url.toString()
+      fetchCalls.push({ url: urlStr, options })
+      if (urlStr.includes('api.mapbox.com/geocoding')) {
+        return new Response(JSON.stringify({
+          features: [{ geometry: { type: 'Point', coordinates: [-112.074, 33.4484] } }]
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (urlStr.includes('/search-by-text')) {
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      }
+      return new Response('Not found', { status: 404 })
+    }) as typeof fetch
+
+    try {
+      const tool = locationEmbeddingsTool({
+        uiStream: { append: () => {}, update: () => {} } as any,
+        fullResponse: ''
+      })
+      const result = await tool.execute({
+        query: 'construction sites',
+        location: 'Phoenix, Arizona',
+        apiKey: 'sk_test_api_key'
+      })
+
+      const searchCall = fetchCalls.find(call => call.url.includes('/search-by-text'))
+      expect(searchCall).toBeDefined()
+      const body = JSON.parse(searchCall?.options?.body as string)
+      expect(body.query).toBe('construction sites')
+      expect(body.geometry.type).toBe('Polygon')
+      const ring = body.geometry.coordinates[0]
+      expect(ring).toHaveLength(5)
+      expect(ring[0][0]).toBeLessThan(-112.074)
+      expect(ring[1][0]).toBeGreaterThan(-112.074)
+      expect(ring[0][1]).toBeCloseTo(33.3484, 4)
+      expect(ring[2][1]).toBeCloseTo(33.5484, 4)
+      expect(ring[0]).toEqual(ring[4])
+      expect('error' in result).toBe(false)
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalMapboxToken === undefined) delete process.env.MAPBOX_ACCESS_TOKEN
+      else process.env.MAPBOX_ACCESS_TOKEN = originalMapboxToken
+    }
+  })
+
+  it('uses a complete caller coordinate pair over a conflicting location label', async () => {
+    const originalFetch = globalThis.fetch
+    const originalToken = process.env.MAPBOX_ACCESS_TOKEN
+    process.env.MAPBOX_ACCESS_TOKEN = 'pk.test_mapbox_token'
+    const fetchCalls: Array<{ url: string; options?: RequestInit }> = []
+    globalThis.fetch = (async (url: string | URL | Request, options?: RequestInit) => {
+      fetchCalls.push({ url: url.toString(), options })
+      return new Response(JSON.stringify({ results: [] }), { status: 200 })
+    }) as typeof fetch
+    try {
+      const tool = locationEmbeddingsTool({ uiStream: { append: () => {}, update: () => {} } as any, fullResponse: '' })
+      await tool.execute({ query: 'forests', location: 'Oregon', latitude: 33.4484, longitude: -112.074, apiKey: 'sk_test_api_key' })
+      expect(fetchCalls.some(call => call.url.includes('api.mapbox.com'))).toBe(false)
+      const request = fetchCalls.find(call => call.url.includes('/search-by-text'))
+      const ring = JSON.parse(request?.options?.body as string).geometry.coordinates[0]
+      expect(ring[0][0]).toBeLessThan(-112.074)
+      expect(ring[1][0]).toBeGreaterThan(-112.074)
+      expect(ring[0][1]).toBeCloseTo(33.3484, 4)
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalToken === undefined) delete process.env.MAPBOX_ACCESS_TOKEN
+      else process.env.MAPBOX_ACCESS_TOKEN = originalToken
+    }
+  })
+
   it('executes coordinate-based search-by-location query', async () => {
     const mockUiStream = {
       append: () => {},
@@ -203,8 +290,8 @@ describe('Location Embeddings Tool', () => {
 
       const result = await tool.execute({
         query: 'construction sites',
-        location: 'Phoenix, Arizona',
-        top_k: 5
+        top_k: 5,
+        apiKey: 'sk_test_api_key'
       })
 
       if (!('error' in result)) {
@@ -216,7 +303,7 @@ describe('Location Embeddings Tool', () => {
     }
   })
 
-  it('retries search-by-text without geometry when Embeddings API returns 422 geometry bounds error', async () => {
+  it('returns a location error instead of retrying without geometry after a bounds error', async () => {
     const mockUiStream = {
       append: () => {},
       update: () => {}
@@ -283,26 +370,15 @@ describe('Location Embeddings Tool', () => {
       const result = await tool.execute({
         query: 'heavy machinery used to fell timber',
         location: 'Oregon',
-        top_k: 10
+        top_k: 10,
+        apiKey: 'sk_test_api_key'
       })
 
       const textSearchCalls = fetchCalls.filter(c => c.url.includes('/search-by-text'))
-      expect(textSearchCalls.length).toBe(2)
-
-      // First request had geometry
-      const firstBody = JSON.parse(textSearchCalls[0].options.body)
-      expect(firstBody.geometry).toBeDefined()
-
-      // Fallback request did NOT have geometry
-      const fallbackBody = JSON.parse(textSearchCalls[1].options.body)
-      expect(fallbackBody.geometry).toBeUndefined()
-      expect(fallbackBody.query).toBe('heavy machinery used to fell timber')
-
-      // Result succeeded with images from fallback
-      if ('error' in result) {
-        throw new Error(`Unexpected tool error: ${result.error}`)
-      }
-      expect(result.images).toEqual(['https://cdn.embeddings.api.lgnd.ai/fallback_thumb.png'])
+      expect(textSearchCalls).toHaveLength(1)
+      expect(JSON.parse(textSearchCalls[0].options.body).geometry).toBeDefined()
+      expect('error' in result && result.error).toContain('outside the selected LGND collection bounds')
+      expect('code' in result && result.code).toBe('COLLECTION_BOUNDS')
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -327,6 +403,76 @@ describe('Location Embeddings Tool', () => {
       throw new Error('Expected tool error payload')
     }
     expect(result.error).toBe('Location search requires valid latitude and longitude coordinates.')
+  })
+
+  it('rejects text searches that would silently ignore a requested location', async () => {
+    const mapboxNames = ['MAPBOX_ACCESS_TOKEN', 'NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN']
+    const originalMapboxValues = mapboxNames.map(name => process.env[name])
+    mapboxNames.forEach(name => { delete process.env[name] })
+    const originalFetch = globalThis.fetch
+    let fetchCalled = false
+    globalThis.fetch = (async () => {
+      fetchCalled = true
+      return new Response('Unexpected request', { status: 500 })
+    }) as typeof fetch
+
+    try {
+      const tool = locationEmbeddingsTool({
+        uiStream: { append: () => {}, update: () => {} } as any,
+        fullResponse: ''
+      })
+      const coordinateResult = await tool.execute({
+        query: 'solar farms',
+        latitude: 40,
+        longitude: -120,
+        apiKey: 'sk_test'
+      })
+      const placeResult = await tool.execute({
+        query: 'solar farms',
+        location: 'Nevada',
+        apiKey: 'sk_test'
+      })
+
+      expect('error' in coordinateResult && coordinateResult.error).toContain('HTTP 500')
+      expect('error' in placeResult && placeResult.error).toContain('polygon boundary')
+      expect(fetchCalled).toBe(true)
+    } finally {
+      globalThis.fetch = originalFetch
+      mapboxNames.forEach((name, index) => {
+        if (originalMapboxValues[index] === undefined) delete process.env[name]
+        else process.env[name] = originalMapboxValues[index]
+      })
+    }
+  })
+
+  it('returns a clear configuration error without making an unauthenticated request', async () => {
+    const names = ['LGND_EMBEDDINGS_API_KEY', 'EMBEDDINGS_API_KEY', 'LGND_API_KEY']
+    const originalValues = names.map(name => process.env[name])
+    names.forEach(name => { delete process.env[name] })
+    const originalFetch = globalThis.fetch
+    let fetchCalled = false
+    globalThis.fetch = (async () => {
+      fetchCalled = true
+      return new Response('Unauthorized', { status: 401 })
+    }) as typeof fetch
+
+    try {
+      const tool = locationEmbeddingsTool({
+        uiStream: { append: () => {}, update: () => {} } as any,
+        fullResponse: ''
+      })
+      const result = await tool.execute({ query: 'forest canopy' })
+
+      if (!('error' in result)) throw new Error('Expected missing-key error payload')
+      expect(result.error).toContain('Set LGND_EMBEDDINGS_API_KEY')
+      expect(fetchCalled).toBe(false)
+    } finally {
+      globalThis.fetch = originalFetch
+      names.forEach((name, index) => {
+        if (originalValues[index] === undefined) delete process.env[name]
+        else process.env[name] = originalValues[index]
+      })
+    }
   })
 
   it('returns human-friendly error message when search-by-location returns 422 bounds error', async () => {
@@ -356,7 +502,8 @@ describe('Location Embeddings Tool', () => {
       const result = await tool.execute({
         latitude: 45.5152,
         longitude: -122.6784,
-        top_k: 5
+        top_k: 5,
+        apiKey: 'sk_test_api_key'
       })
 
       if (!('error' in result)) {
@@ -411,7 +558,8 @@ describe('Location Embeddings Tool', () => {
       const result = await tool.execute({
         latitude: 40.8893,
         longitude: -124.0172,
-        top_k: 1
+        top_k: 1,
+        apiKey: 'sk_test_api_key'
       })
 
       if ('error' in result) {
@@ -459,5 +607,36 @@ describe('Location Embeddings Tool with drawn areas', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+})
+
+describe('LGND shared status and transport', () => {
+  it('does not make a request for an explicitly missing collection', async () => {
+    const oldFetch = globalThis.fetch
+    const oldKey = process.env.LGND_EMBEDDINGS_API_KEY
+    delete process.env.LGND_EMBEDDINGS_API_KEY
+    let called = false
+    globalThis.fetch = (async () => { called = true; return new Response('{}') }) as typeof fetch
+    try {
+      const tool = locationEmbeddingsTool({ uiStream: { append: () => {}, update: () => {} } as any, fullResponse: '' })
+      const result = await tool.execute({ query: 'forests', collectionId: '', apiKey: 'key' })
+      expect(result.status).toBe('unconfigured')
+      expect('code' in result && result.code).toBe('MISSING_COLLECTION')
+      expect(called).toBe(false)
+    } finally { globalThis.fetch = oldFetch; if (oldKey !== undefined) process.env.LGND_EMBEDDINGS_API_KEY = oldKey }
+  })
+
+  it('classifies unrelated HTTP 422 errors generically and redacts credentials', async () => {
+    const { classifyLgndError } = await import('../lib/agents/tools/lgnd-evidence')
+    const result = classifyLgndError({ status: 422, body: 'bad query' }, 'test-collection')
+    expect(result.code).toBe('VALIDATION_ERROR')
+    const { requestLgnd } = await import('../lib/agents/tools/lgnd-client')
+    const oldFetch = globalThis.fetch
+    globalThis.fetch = (async () => new Response('Authorization: Bearer sk_hidden', { status: 401 })) as typeof fetch
+    try {
+      const response = await requestLgnd({ endpoint: 'https://example.test', apiKey: 'sk_hidden' })
+      expect(response.ok).toBe(false)
+      if (!response.ok) expect(response.error.body).not.toContain('sk_hidden')
+    } finally { globalThis.fetch = oldFetch }
   })
 })

@@ -42,7 +42,9 @@ const { researcher } = await import('../lib/agents/researcher')
 
 async function run(events: any[], prompt = '') {
   streamEvents = events
-  const uiStream = { appended: [] as any[], update: (_value: any) => {}, append(value: any) { uiStream.appended.push(value) } }
+  const uiUpdates: any[] = []
+  const uiEvents: string[] = []
+  const uiStream = { appended: [] as any[], update: (value: any) => { uiUpdates.push(value); uiEvents.push('update') }, append(value: any) { uiStream.appended.push(value); uiEvents.push('append') } }
   const updates: string[] = []
   const doneValues: string[] = []
   const streamHandle = { kind: 'streamable-value' }
@@ -54,13 +56,23 @@ async function run(events: any[], prompt = '') {
     done(value?: string) { if (value !== undefined) { currentValue = value; doneValues.push(value) } }
   }
   const messages: any[] = [{ role: 'user', content: 'coffee shops near a landmark' }]
-  const result = await researcher(prompt, uiStream as any, streamText as any, messages, 'mapbox' as any)
-  return { result, streamText, uiStream, messages, updates, doneValues }
+  const actionEvents: any[] = []
+  const result = await researcher(
+    prompt,
+    uiStream as any,
+    streamText as any,
+    messages,
+    'mapbox' as any,
+    false,
+    undefined,
+    event => actionEvents.push(event)
+  )
+  return { result, streamText, uiStream, uiUpdates, uiEvents, messages, updates, doneValues, actionEvents }
 }
 
 describe('researcher outcome rendering', () => {
   it('streams each regular-response token update into one mounted response section', async () => {
-    const { result, streamText, uiStream, messages, updates, doneValues } = await run([
+    const { result, streamText, uiStream, uiUpdates, messages, updates, doneValues } = await run([
       { type: 'text-delta', textDelta: 'Found ' },
       { type: 'text-delta', textDelta: 'three ' },
       { type: 'text-delta', textDelta: 'cafes.' }
@@ -72,6 +84,7 @@ describe('researcher outcome rendering', () => {
     expect(uiStream.appended).toHaveLength(1)
     const botMessage = uiStream.appended[0].props.children
     expect(botMessage.props.content).toBe(streamText.value)
+    expect(uiUpdates).toEqual([null])
     expect(messages.at(-1).content[0].text).toBe(result.fullResponse)
     expect(systemPrompt).toContain('does not remove the final answer')
     expect(systemPrompt).toContain('state the location result concisely')
@@ -87,6 +100,42 @@ describe('researcher outcome rendering', () => {
     expect(streamText.current).toBe('  Answer')
     expect(result.fullResponse).toBe('  Answer')
     expect(uiStream.appended).toHaveLength(1)
+  })
+
+  it('starts a new response stage after a tool call and result', async () => {
+    const { actionEvents, uiUpdates } = await run([
+      { type: 'text-delta', textDelta: 'Initial response.' },
+      { type: 'tool-call', toolCallId: 'search-1', toolName: 'search', args: { query: 'more' } },
+      { type: 'tool-result', toolCallId: 'search-1', toolName: 'search', result: { results: [] } },
+      { type: 'text-delta', textDelta: ' Follow-up response.' }
+    ])
+
+    expect(actionEvents.filter(event => event.type === 'response-start')).toHaveLength(2)
+    expect(actionEvents.find(event => event.type === 'tool-start')).toEqual({
+      type: 'tool-start', toolCallId: 'search-1', toolName: 'search'
+    })
+    expect(uiUpdates).toEqual([null])
+  })
+
+  it('clears the spinner on tool-call before mounting tool UI', async () => {
+    const { uiEvents, uiStream } = await run([
+      { type: 'tool-call', toolCallId: 'map-1', toolName: 'geospatialQueryTool', args: {} },
+      {
+        type: 'tool-result', toolCallId: 'map-1', toolName: 'geospatialQueryTool',
+        result: { type: 'MAP_QUERY_TRIGGER', error: null, mcp_response: { location: { place_name: 'Paris' } } }
+      }
+    ])
+    expect(uiEvents.indexOf('update')).toBeLessThan(uiEvents.indexOf('append'))
+    expect(uiStream.appended).toHaveLength(2)
+  })
+
+  it('renders answer and follow-up JSON as readable response text', async () => {
+    const { result, streamText } = await run([{
+      type: 'text-delta',
+      textDelta: JSON.stringify({ answer: 'The climate is changing.', followUp: 'Which region are you interested in?' })
+    }])
+    expect(result.fullResponse).toBe('The climate is changing.\n\nFollow-up: Which region are you interested in?')
+    expect(streamText.current).toBe(result.fullResponse)
   })
 
   it('builds a location fallback when geospatial results have no model text', async () => {

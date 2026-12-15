@@ -1,4 +1,6 @@
 import { createDeadlineSignal } from '@/lib/utils/with-timeout'
+import type { LineString } from 'geojson'
+import { isValidLatitude, isValidLongitude } from '@/lib/geo/coordinates'
 
 const MAPBOX_TIMEOUT_MS = 10_000
 
@@ -16,6 +18,9 @@ export interface MapboxRoute {
   durationMin: number
   profile: string
   steps: string[]
+  geometry: LineString
+  originCoordinates: { latitude: number; longitude: number; label?: string }
+  destinationCoordinates: { latitude: number; longitude: number; label?: string }
   note?: string
 }
 
@@ -120,13 +125,17 @@ export async function getRoute(
   const note = mode === 'transit'
     ? 'Public transit routing is not available from Mapbox; showing a driving route instead.'
     : undefined
+  if (!isValidLatitude(origin.latitude) || !isValidLongitude(origin.longitude) || !isValidLatitude(destination.latitude) || !isValidLongitude(destination.longitude)) {
+    throw new Error('Route requires valid origin and destination coordinates.')
+  }
   const path = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`
   const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/${profile}/${path}`)
-  url.searchParams.set('overview', 'false')
+  url.searchParams.set('overview', 'full')
+  url.searchParams.set('geometries', 'geojson')
   url.searchParams.set('steps', 'true')
   const data = await mapboxGet(url)
   const route = data?.routes?.[0]
-  if (!route) throw new Error('No route found between the requested locations.')
+  if (!route || route.geometry?.type !== 'LineString' || !Array.isArray(route.geometry.coordinates)) throw new Error('No route geometry found between the requested locations.')
   const steps: string[] = (route.legs || [])
     .flatMap((leg: any) => leg.steps || [])
     .map((step: any) => step.maneuver?.instruction)
@@ -135,6 +144,9 @@ export async function getRoute(
     distanceKm: Math.round((route.distance / 1000) * 10) / 10,
     durationMin: Math.round(route.duration / 60),
     profile,
+    geometry: route.geometry as LineString,
+    originCoordinates: { latitude: origin.latitude!, longitude: origin.longitude!, label: origin.address || origin.name },
+    destinationCoordinates: { latitude: destination.latitude!, longitude: destination.longitude!, label: destination.address || destination.name },
     steps: steps.slice(0, MAX_ROUTE_STEPS),
     ...(note ? { note } : {})
   }
@@ -145,7 +157,7 @@ export function getStaticMapUrl(points: MapboxPlace[]): string | undefined {
   const publicToken = [process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN, process.env.MAPBOX_ACCESS_TOKEN]
     .map(token => (token || '').trim())
     .find(token => token.startsWith('pk.'))
-  const valid = points.filter(p => typeof p.latitude === 'number' && typeof p.longitude === 'number')
+  const valid = points.filter(p => isValidLatitude(p.latitude) && isValidLongitude(p.longitude))
   if (!publicToken || valid.length === 0) return undefined
   const markers = valid
     .slice(0, 10)
