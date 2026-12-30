@@ -37,7 +37,7 @@ const getCallbackUrl = async () => {
 }
 
 export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps, 'uiStream' | 'drawnFeatures'>) => ({
-  description: 'Search satellite and aerial imagery using your connected Legend Geo account through the Legend Geo MCP server. Supports natural-language search with an optional center and radius.',
+  description: 'Search satellite and aerial imagery through the authenticated Legend Geo MCP server. This is the QCX location-embeddings backend and supports natural-language search with an optional center and radius.',
   parameters: legendGeoSearchSchema,
   execute: async (params: z.infer<typeof legendGeoSearchSchema>) => {
     const stream = createStreamableValue<string>()
@@ -46,7 +46,7 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
     const top_k = 3
 
     const finishError = (error: string) => {
-      const payload = { query, location, latitude, longitude, top_k, error }
+      const payload = { query, location, latitude, longitude, top_k, provider: 'Legend Geo', tenantId: 'Legend Geo', error }
       stream.done(JSON.stringify(payload))
       return payload
     }

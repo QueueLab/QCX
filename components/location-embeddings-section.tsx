@@ -24,11 +24,12 @@ export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddin
   let rawResultText = ''
   let hasError = false
   let parsedResultsList: any[] = []
-  const pluginName = toolName === 'legendGeoSearch' ? 'Legend Geo' : 'Location Embeddings'
+  let isLegendGeo = toolName === 'legendGeoSearch'
 
   if (data) {
     try {
       const parsedJson = JSON.parse(data)
+      isLegendGeo = isLegendGeo || parsedJson.provider === 'Legend Geo' || parsedJson.tenantId === 'Legend Geo'
       latitude = parsedJson.latitude
       longitude = parsedJson.longitude
       if (Array.isArray(parsedJson.images)) {
@@ -81,11 +82,14 @@ export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddin
     }
   }
 
+  const pluginName = isLegendGeo ? 'Legend Geo' : 'Location Embeddings'
+  const displayToolName = isLegendGeo ? 'legendGeoSearch' : toolName
+
   if (error) {
     return (
       <div>
         <Section size="sm" className="pt-2 pb-0">
-          <ToolBadge tool={toolName}>{pluginName} Error</ToolBadge>
+          <ToolBadge tool={displayToolName}>{pluginName} Error</ToolBadge>
         </Section>
         <Section title="Error Details">
           <div className="text-destructive font-mono text-xs bg-destructive/10 p-3 rounded-lg border border-destructive/20">
@@ -106,19 +110,19 @@ export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddin
       {!pending && data ? (
         <>
           <Section size="sm" className="pt-2 pb-0">
-            <ToolBadge tool={toolName}>{badgeText}</ToolBadge>
+            <ToolBadge tool={displayToolName}>{badgeText}</ToolBadge>
           </Section>
 
           {images && images.length > 0 && (
             <Section title="Satellite Thumbnails">
               <SearchResultsImageSection
                 images={images}
-                query={`Location Embeddings (${latitude}, ${longitude})`}
+                query={`${pluginName} (${latitude}, ${longitude})`}
               />
             </Section>
           )}
 
-          <Section title={toolName === 'legendGeoSearch' ? 'Legend Geo Results' : 'Embeddings Results'}>
+          <Section title={isLegendGeo ? 'Legend Geo Results' : 'Embeddings Results'}>
             <div
               className={cn(
                 'overflow-x-auto',
