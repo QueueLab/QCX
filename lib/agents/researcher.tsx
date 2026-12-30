@@ -235,7 +235,7 @@ export async function researcher(
             </>
           )
         } else if (
-          delta.toolName === 'locationEmbeddingsQuery' &&
+          (delta.toolName === 'locationEmbeddingsQuery' || delta.toolName === 'legendGeoSearch') &&
           !toolResult?.error &&
           typeof toolResult?.latitude === 'number' &&
           typeof toolResult?.longitude === 'number'

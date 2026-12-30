@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { LocationEmbeddingsSection } from '@/components/location-embeddings-section'
 import { getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
 import { LegendGeoOAuthProvider, MCP_URL } from '@/lib/legend-geo/provider'
+import { parseLegendGeoResult } from '@/lib/legend-geo/normalize'
 import { legendGeoSearchSchema } from '@/lib/schema/legend-geo'
 import { createDeadlineSignal } from '@/lib/utils/with-timeout'
 import { headers } from 'next/headers'
@@ -24,7 +25,7 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
   parameters: legendGeoSearchSchema,
   execute: async (params: z.infer<typeof legendGeoSearchSchema>) => {
     const stream = createStreamableValue<string>()
-    uiStream.append(<LocationEmbeddingsSection result={stream.value} />)
+    uiStream.append(<LocationEmbeddingsSection result={stream.value} toolName="legendGeoSearch" />)
     const { query, location, latitude, longitude, radius_km = 50 } = params
     const top_k = 3
 
@@ -84,18 +85,22 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
         .filter((item: any) => item?.type === 'text' && typeof item.text === 'string')
         .map((item: any) => item.text as string)
         .join('\n')
+      const normalized = parseLegendGeoResult(result.structuredContent, text, top_k)
+      const firstCentroid = normalized.results[0]?.centroid?.coordinates
+      const resultLatitude = centerLat ?? (firstCentroid ? firstCentroid[1] : undefined)
+      const resultLongitude = centerLon ?? (firstCentroid ? firstCentroid[0] : undefined)
       const payload = {
         query,
         location,
-        latitude: centerLat,
-        longitude: centerLon,
+        latitude: resultLatitude,
+        longitude: resultLongitude,
         top_k,
         tenantId: 'Legend Geo',
         collectionId: process.env.LGND_GEO_INDEX,
-        results: result.structuredContent ?? text,
-        images: [],
-        indexedChips: [],
-        formattedResult: text || 'Legend Geo completed the search without text results.'
+        results: normalized.results,
+        images: normalized.images,
+        indexedChips: normalized.indexedChips,
+        formattedResult: normalized.formattedResult
       }
       stream.done(JSON.stringify(payload))
       return payload

@@ -219,7 +219,7 @@ export const ReportTemplate: React.FC<ReportTemplateProps> = ({
             })}
 
             {/* Embedded Satellite Imagery Thumbnails in Report */}
-            {messages.filter(m => m.role === 'tool' && m.name === 'locationEmbeddingsQuery').map((toolMsg, idx) => {
+            {messages.filter(m => m.role === 'tool' && (m.name === 'locationEmbeddingsQuery' || m.name === 'legendGeoSearch')).map((toolMsg, idx) => {
               const contentString = renderMessageContent(toolMsg.content)
               try {
                 const parsedPayload = JSON.parse(contentString)
@@ -230,7 +230,7 @@ export const ReportTemplate: React.FC<ReportTemplateProps> = ({
                 return (
                   <div key={`embedding-report-${idx}`} className="space-y-6 bg-slate-50 p-10 rounded-3xl border border-slate-200 break-inside-avoid">
                     <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                      <p className="text-xs font-black text-[#003366] uppercase tracking-[0.2em]">Indexed Satellite Vector Embeddings</p>
+                      <p className="text-xs font-black text-[#003366] uppercase tracking-[0.2em]">{toolMsg.name === 'legendGeoSearch' ? 'Legend Geo Satellite Imagery' : 'Indexed Satellite Vector Embeddings'}</p>
                       <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-bold rounded">TOP 3 MATCHES</span>
                     </div>
                     <div className="grid grid-cols-3 gap-4">
