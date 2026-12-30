@@ -47,8 +47,8 @@
 
 ### 4. Legend Geo MCP Plugin
 
-- **User-authorized MCP OAuth**: Users select Legend Geo in Settings → Plugins and authorize their own account through Legend Geo's MCP OAuth flow. OAuth tokens and dynamic client metadata are encrypted at rest and stored per QCX user.
-- **MCP search**: All location-embeddings searches route to Legend Geo's documented `search_place_find` MCP tool through the official TypeScript MCP SDK, regardless of which planetary plugin is selected. Users must connect Legend Geo in Settings → Plugins before searching. Set `LGND_GEO_INDEX` to an index enabled for this deployment.
+- **User-authorized MCP OAuth**: In Settings → Plugins, users select Legend Geo and click Connect Legend Geo. The connect action saves the plugin choice before starting Legend Geo's MCP OAuth redirect, so the plugin is active when they return. OAuth tokens and dynamic client metadata are encrypted at rest and stored per QCX user.
+- **MCP search**: All location-embeddings searches route to Legend Geo's documented `search_place_find` MCP tool through the official TypeScript MCP SDK, regardless of which planetary plugin is selected. Users must connect Legend Geo from Settings → Plugins before searching. Set `LGND_GEO_INDEX` to an index enabled for this deployment.
 - **Current capability boundary**: The documented search contract supports text plus an optional center/radius. Polygon search and preview metadata are not assumed; the plugin does not claim those capabilities until verified against an authorized Legend Geo account. Returned previews are displayed only when included by MCP results.
 - **OAuth callback**: Configure `NEXT_PUBLIC_APP_URL` to the public QCX origin so it matches the registered MCP OAuth redirect URI (`/api/legend-geo/callback`).
 

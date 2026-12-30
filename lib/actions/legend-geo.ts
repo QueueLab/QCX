@@ -3,6 +3,9 @@
 import { randomBytes } from 'crypto'
 import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
+import { eq } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { users } from '@/lib/db/schema'
 import { getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js'
 import { LegendGeoOAuthProvider, MCP_URL } from '@/lib/legend-geo/provider'
@@ -22,6 +25,11 @@ export async function startLegendGeoConnection(): Promise<{ url?: string; error?
   if (!userId) return { authRequired: true, error: 'Please sign in to connect Legend Geo.' }
 
   try {
+    // Persist the user's plugin choice before the browser leaves for OAuth, so the
+    // callback returns with Legend Geo active in chat.
+    await db.update(users).set({ selectedModel: 'Legend Geo' }).where(eq(users.id, userId))
+    revalidatePath('/settings')
+
     const provider = new LegendGeoOAuthProvider(userId, await getRedirectUri(), true)
     await provider.beginAuthorization(
       randomBytes(32).toString('base64url'),
