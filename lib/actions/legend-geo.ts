@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { users } from '@/lib/db/schema'
-import { getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
+import { getClerkUserIdOnServer, getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js'
 import { LegendGeoOAuthProvider, MCP_URL } from '@/lib/legend-geo/provider'
 
@@ -21,8 +21,11 @@ async function getRedirectUri() {
 }
 
 export async function startLegendGeoConnection(): Promise<{ url?: string; error?: string; authRequired?: boolean }> {
-  const userId = await getCurrentUserIdOnServer()
-  if (!userId) return { authRequired: true, error: 'Please sign in to connect Legend Geo.' }
+  const [userId, clerkUserId] = await Promise.all([
+    getCurrentUserIdOnServer(),
+    getClerkUserIdOnServer()
+  ])
+  if (!userId || !clerkUserId) return { authRequired: true, error: 'Please sign in to connect Legend Geo.' }
 
   try {
     // Persist the user's plugin choice before the browser leaves for OAuth, so the
@@ -30,7 +33,7 @@ export async function startLegendGeoConnection(): Promise<{ url?: string; error?
     await db.update(users).set({ selectedModel: 'Legend Geo' }).where(eq(users.id, userId))
     revalidatePath('/settings')
 
-    const provider = new LegendGeoOAuthProvider(userId, await getRedirectUri(), true)
+    const provider = new LegendGeoOAuthProvider(userId, clerkUserId, await getRedirectUri(), true)
     await provider.beginAuthorization(
       randomBytes(32).toString('base64url'),
       randomBytes(24).toString('base64url')
@@ -47,10 +50,13 @@ export async function startLegendGeoConnection(): Promise<{ url?: string; error?
 }
 
 export async function getLegendGeoConnectionStatus(): Promise<{ connected: boolean }> {
-  const userId = await getCurrentUserIdOnServer()
-  if (!userId) return { connected: false }
+  const [userId, clerkUserId] = await Promise.all([
+    getCurrentUserIdOnServer(),
+    getClerkUserIdOnServer()
+  ])
+  if (!userId || !clerkUserId) return { connected: false }
   try {
-    const provider = new LegendGeoOAuthProvider(userId, await getRedirectUri())
+    const provider = new LegendGeoOAuthProvider(userId, clerkUserId, await getRedirectUri())
     return { connected: Boolean((await provider.tokens())?.access_token) }
   } catch (error) {
     console.error('[LegendGeo] Failed to read connection status:', error)
@@ -59,10 +65,13 @@ export async function getLegendGeoConnectionStatus(): Promise<{ connected: boole
 }
 
 export async function disconnectLegendGeo(): Promise<{ success: boolean }> {
-  const userId = await getCurrentUserIdOnServer()
-  if (!userId) return { success: false }
+  const [userId, clerkUserId] = await Promise.all([
+    getCurrentUserIdOnServer(),
+    getClerkUserIdOnServer()
+  ])
+  if (!userId || !clerkUserId) return { success: false }
   try {
-    await new LegendGeoOAuthProvider(userId, await getRedirectUri()).disconnect()
+    await new LegendGeoOAuthProvider(userId, clerkUserId, await getRedirectUri()).disconnect()
     revalidatePath('/settings')
     return { success: true }
   } catch (error) {

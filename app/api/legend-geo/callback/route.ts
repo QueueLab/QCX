@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js'
-import { getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
+import { getClerkUserIdOnServer, getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
 import { LegendGeoOAuthProvider, MCP_URL } from '@/lib/legend-geo/provider'
 
 export async function GET(request: NextRequest) {
   const settingsUrl = new URL('/settings', request.url)
   try {
-    const userId = await getCurrentUserIdOnServer()
-    if (!userId) return NextResponse.redirect(new URL('/sign-in', request.url))
+    const [userId, clerkUserId] = await Promise.all([
+      getCurrentUserIdOnServer(),
+      getClerkUserIdOnServer()
+    ])
+    if (!userId || !clerkUserId) return NextResponse.redirect(new URL('/sign-in', request.url))
 
     const { searchParams } = new URL(request.url)
     const code = searchParams.get('code')
@@ -21,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || new URL(request.url).origin
     const redirectUri = `${appUrl}/api/legend-geo/callback`
-    const provider = new LegendGeoOAuthProvider(userId, redirectUri, true)
+    const provider = new LegendGeoOAuthProvider(userId, clerkUserId, redirectUri, true)
     if (!await provider.initialize()) return NextResponse.json({ error: 'No pending Legend Geo authorization.' }, { status: 400 })
     if (state !== await provider.state()) return NextResponse.json({ error: 'OAuth state validation failed.' }, { status: 400 })
 

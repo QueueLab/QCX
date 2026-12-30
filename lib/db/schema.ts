@@ -133,6 +133,7 @@ export const documentChunks = pgTable('document_chunks', {
 export const legendGeoOAuthTokens = pgTable('legend_geo_oauth_tokens', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
+  clerkUserId: text('clerk_user_id').notNull(),
   generation: text('generation').notNull(),
   tokens: text('tokens'),
   codeVerifier: text('code_verifier'),

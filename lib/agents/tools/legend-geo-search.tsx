@@ -2,7 +2,7 @@ import { createStreamableValue } from 'ai/rsc'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { LocationEmbeddingsSection } from '@/components/location-embeddings-section'
-import { getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
+import { getClerkUserIdOnServer, getCurrentUserIdOnServer } from '@/lib/auth/get-current-user'
 import { LegendGeoOAuthProvider, MCP_URL } from '@/lib/legend-geo/provider'
 import { parseLegendGeoResult } from '@/lib/legend-geo/normalize'
 import { legendGeoSearchSchema } from '@/lib/schema/legend-geo'
@@ -51,8 +51,11 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
       return payload
     }
 
-    const userId = await getCurrentUserIdOnServer()
-    if (!userId) return finishError('Please sign in to QCX and connect your Legend Geo account in Settings → Plugins.')
+    const [userId, clerkUserId] = await Promise.all([
+      getCurrentUserIdOnServer(),
+      getClerkUserIdOnServer()
+    ])
+    if (!userId || !clerkUserId) return finishError('Please sign in to QCX and connect your Legend Geo account in Settings → Plugins.')
     if (!process.env.LGND_GEO_INDEX) return finishError('Legend Geo is not configured for this deployment (missing LGND_GEO_INDEX).')
     if (drawnFeatures?.some(feature => feature.type === 'Polygon') && latitude === undefined && longitude === undefined && !location) {
       return finishError('Legend Geo search currently requires a text query and an optional center/radius. Polygon searches are not enabled until the provider contract is verified.')
@@ -79,7 +82,7 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
 
     if ((centerLat === undefined) !== (centerLon === undefined)) return finishError('Provide both latitude and longitude, or neither.')
 
-    const provider = new LegendGeoOAuthProvider(userId, await getCallbackUrl())
+    const provider = new LegendGeoOAuthProvider(userId, clerkUserId, await getCallbackUrl())
     if (!await provider.initialize() || !(await provider.tokens())?.access_token) {
       return finishError('Connect your Legend Geo account in Settings → Plugins before searching.')
     }

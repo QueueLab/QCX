@@ -47,10 +47,10 @@
 
 ### 4. Legend Geo MCP Plugin
 
-- **User-authorized MCP OAuth**: In Settings → Plugins, selecting Legend Geo saves the plugin choice and automatically starts OAuth if the account is not connected. A Connect Legend Geo button remains available for retries. After returning from OAuth, the plugin is active in chat. OAuth tokens and dynamic client metadata are encrypted at rest and stored per QCX user.
+- **User-authorized MCP OAuth**: In Settings → Plugins, selecting Legend Geo saves the plugin choice and automatically starts OAuth if the account is not connected. A Connect Legend Geo button remains available for retries. After returning from OAuth, the plugin is active in chat. OAuth tokens and dynamic client metadata are encrypted at rest and bound to the exact Clerk principal that authorized them, as well as the QCX user row.
 - **MCP search**: All location-embeddings searches route to Legend Geo's documented `search_place_find` MCP tool through the official TypeScript MCP SDK, regardless of which planetary plugin is selected. Users must connect Legend Geo from Settings → Plugins before searching. Set `LGND_GEO_INDEX` to an index enabled for this deployment.
 - **Current capability boundary**: The documented search contract supports text plus an optional center/radius. Polygon search and preview metadata are not assumed; the plugin does not claim those capabilities until verified against an authorized Legend Geo account. Returned previews are displayed only when included by MCP results.
-- **OAuth callback**: Configure `NEXT_PUBLIC_APP_URL` to the public QCX origin so it matches the registered MCP OAuth redirect URI (`/api/legend-geo/callback`).
+- **OAuth callback**: Configure `NEXT_PUBLIC_APP_URL` to the public QCX origin so it matches the registered MCP OAuth redirect URI (`/api/legend-geo/callback`). Apply migrations 0011 and 0012; migration 0012 clears any grants that cannot be attributed to a Clerk principal, requiring those users to authorize again.
 
 ### 5. AlphaEarth Foundations Satellite Embeddings API
 

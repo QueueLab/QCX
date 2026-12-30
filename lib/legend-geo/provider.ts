@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { legendGeoOAuthTokens } from '@/lib/db/schema'
+import { legendGeoGrantBelongsToPrincipal } from '@/lib/legend-geo/principal'
 import { decrypt, encrypt } from '@/lib/utils/encryption'
 import type {
   OAuthClientInformationMixed,
@@ -19,6 +20,7 @@ export class LegendGeoOAuthProvider implements OAuthClientProvider {
 
   constructor(
     private readonly userId: string,
+    private readonly clerkUserId: string,
     private readonly redirectUrlValue: string,
     private readonly allowInteractiveAuthorization = false,
     generation?: string
@@ -43,6 +45,17 @@ export class LegendGeoOAuthProvider implements OAuthClientProvider {
   private async row() {
     const [row] = await db.select().from(legendGeoOAuthTokens)
       .where(eq(legendGeoOAuthTokens.userId, this.userId)).limit(1)
+    if (row && !legendGeoGrantBelongsToPrincipal(row.clerkUserId, this.clerkUserId)) {
+      // An email-matched QCX user row may be reassigned to a different Clerk identity.
+      // Never expose or reuse the prior principal's Legend Geo grant.
+      await db.delete(legendGeoOAuthTokens).where(and(
+        eq(legendGeoOAuthTokens.userId, this.userId),
+        eq(legendGeoOAuthTokens.clerkUserId, row.clerkUserId),
+        eq(legendGeoOAuthTokens.generation, row.generation)
+      ))
+      if (this.connectionGeneration === row.generation) this.connectionGeneration = undefined
+      return undefined
+    }
     if (!this.connectionGeneration && row?.generation) this.connectionGeneration = row.generation
     return row
   }
@@ -59,6 +72,7 @@ export class LegendGeoOAuthProvider implements OAuthClientProvider {
       .set({ ...values, updatedAt: new Date() })
       .where(and(
         eq(legendGeoOAuthTokens.userId, this.userId),
+        eq(legendGeoOAuthTokens.clerkUserId, this.clerkUserId),
         eq(legendGeoOAuthTokens.generation, generation)
       ))
   }
@@ -67,10 +81,20 @@ export class LegendGeoOAuthProvider implements OAuthClientProvider {
   async beginAuthorization(state: string, generation: string) {
     this.connectionGeneration = generation
     await db.insert(legendGeoOAuthTokens)
-      .values({ userId: this.userId, generation, state, codeVerifier: null })
+      .values({ userId: this.userId, clerkUserId: this.clerkUserId, generation, state, codeVerifier: null })
       .onConflictDoUpdate({
         target: legendGeoOAuthTokens.userId,
-        set: { generation, state, codeVerifier: null, updatedAt: new Date() }
+        set: {
+          clerkUserId: this.clerkUserId,
+          generation,
+          state,
+          codeVerifier: null,
+          tokens: null,
+          clientInformation: null,
+          clientRedirectUri: null,
+          discoveryState: null,
+          updatedAt: new Date()
+        }
       })
   }
 
@@ -170,6 +194,11 @@ export class LegendGeoOAuthProvider implements OAuthClientProvider {
   }
 
   async disconnect() {
-    await db.delete(legendGeoOAuthTokens).where(eq(legendGeoOAuthTokens.userId, this.userId))
+    // row() removes a stale grant if the internal QCX row was rebound to a new Clerk identity.
+    await this.row()
+    await db.delete(legendGeoOAuthTokens).where(and(
+      eq(legendGeoOAuthTokens.userId, this.userId),
+      eq(legendGeoOAuthTokens.clerkUserId, this.clerkUserId)
+    ))
   }
 }

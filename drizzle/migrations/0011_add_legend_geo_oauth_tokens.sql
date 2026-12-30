@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS "legend_geo_oauth_tokens" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL UNIQUE REFERENCES "users"("id") ON DELETE CASCADE,
+  "clerk_user_id" text NOT NULL,
   "generation" text NOT NULL,
   "tokens" text,
   "code_verifier" text,

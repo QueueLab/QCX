@@ -85,6 +85,13 @@
       "when": 1785549039001,
       "tag": "0011_add_legend_geo_oauth_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1785549039002,
+      "tag": "0012_bind_legend_geo_oauth_to_clerk_identity",
+      "breakpoints": true
     }
   ]
 }
