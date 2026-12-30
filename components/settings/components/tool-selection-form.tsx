@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { startSkyfiConnection, getSkyfiConnectionStatus, disconnectSkyfi } from "@/lib/actions/skyfi";
 import { startLegendGeoConnection, getLegendGeoConnectionStatus, disconnectLegendGeo } from "@/lib/actions/legend-geo";
+import { saveSelectedModel } from "@/lib/actions/users";
 import { Earth, Orbit, ShieldCheck, Loader2, Globe2 } from "lucide-react";
 import { useToast } from "@/components/ui/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -68,6 +69,28 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
+  const connectLegendGeoAfterSelection = async () => {
+    setIsConnecting(true);
+    try {
+      const saved = await saveSelectedModel("Legend Geo");
+      if (!saved.success) throw new Error(saved.error || "Could not save the Legend Geo plugin selection.");
+      const status = await getLegendGeoConnectionStatus();
+      setLegendGeoConnected(status.connected);
+      if (status.connected) return;
+      const result = await startLegendGeoConnection();
+      if (result.authRequired) {
+        window.location.href = `/sign-in?redirect_url=${encodeURIComponent(window.location.href)}`;
+        return;
+      }
+      if (result.error) throw new Error(result.error);
+      if (result.url) window.location.href = result.url;
+    } catch (error: any) {
+      toast({ title: "Legend Geo Connection Error", description: error.message || "Could not connect to Legend Geo.", variant: "destructive" });
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     async function loadStatus() {
@@ -105,7 +128,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
             <FormLabel className="text-base font-semibold">Planetary Plugin</FormLabel>
             <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
               <span className="text-sm text-muted-foreground whitespace-nowrap">Quick Select:</span>
-              <Select onValueChange={field.onChange} value={field.value}>
+              <Select onValueChange={(value) => { field.onChange(value); if (value === "Legend Geo") void connectLegendGeoAfterSelection(); }} value={field.value}>
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Select plugin" />
                 </SelectTrigger>
@@ -127,7 +150,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
           </div>
           <FormControl>
             <RadioGroup
-              onValueChange={field.onChange}
+              onValueChange={(value) => { field.onChange(value); if (value === "Legend Geo") void connectLegendGeoAfterSelection(); }}
               value={field.value}
               className="space-y-3"
             >
