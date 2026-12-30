@@ -6,6 +6,7 @@ import { geospatialTool } from './geospatial'
 import { documentRetrieveTool } from './document-retrieve'
 import { skyfiTool } from './skyfi'
 import { locationEmbeddingsTool } from './location-embeddings'
+import { legendGeoSearchTool } from './legend-geo-search'
 import { DrawnFeature } from '@/lib/agents/resolution-search'
 
 import { MapProvider } from '@/lib/store/settings'
@@ -31,12 +32,13 @@ export const getTools = ({ uiStream, fullResponse, mapProvider, selectedModel, d
     documentRetrieve: documentRetrieveTool({
       uiStream,
       fullResponse
-    }),
-    locationEmbeddingsQuery: locationEmbeddingsTool({
-      uiStream,
-      fullResponse,
-      drawnFeatures
     })
+  }
+
+  if (selectedModel === 'Legend Geo') {
+    tools.legendGeoSearch = legendGeoSearchTool({ uiStream, drawnFeatures })
+  } else {
+    tools.locationEmbeddingsQuery = locationEmbeddingsTool({ uiStream, fullResponse, drawnFeatures })
   }
 
   if (selectedModel === 'SkyFi') {

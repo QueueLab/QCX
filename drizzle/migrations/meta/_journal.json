@@ -78,6 +78,13 @@
       "when": 1785549039000,
       "tag": "0010_add_skyfi_redirect_uri",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1785549039001,
+      "tag": "0011_add_legend_geo_oauth_tokens",
+      "breakpoints": true
     }
   ]
 }
