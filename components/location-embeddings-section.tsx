@@ -12,10 +12,9 @@ import { cn } from '@/lib/utils'
 
 export type LocationEmbeddingsSectionProps = {
   result?: StreamableValue<string>
-  toolName?: 'locationEmbeddingsQuery' | 'legendGeoSearch'
 }
 
-export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddingsQuery' }: LocationEmbeddingsSectionProps) {
+export function LocationEmbeddingsSection({ result }: LocationEmbeddingsSectionProps) {
   const [data, error, pending] = useStreamableValue(result)
 
   let latitude: number | undefined
@@ -24,12 +23,10 @@ export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddin
   let rawResultText = ''
   let hasError = false
   let parsedResultsList: any[] = []
-  let isLegendGeo = toolName === 'legendGeoSearch'
 
   if (data) {
     try {
       const parsedJson = JSON.parse(data)
-      isLegendGeo = isLegendGeo || parsedJson.provider === 'Legend Geo' || parsedJson.tenantId === 'Legend Geo'
       latitude = parsedJson.latitude
       longitude = parsedJson.longitude
       if (Array.isArray(parsedJson.images)) {
@@ -82,14 +79,11 @@ export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddin
     }
   }
 
-  const pluginName = isLegendGeo ? 'Legend Geo' : 'Location Embeddings'
-  const displayToolName = isLegendGeo ? 'legendGeoSearch' : toolName
-
   if (error) {
     return (
       <div>
         <Section size="sm" className="pt-2 pb-0">
-          <ToolBadge tool={displayToolName}>{pluginName} Error</ToolBadge>
+          <ToolBadge tool="locationEmbeddingsQuery">Location Embeddings Error</ToolBadge>
         </Section>
         <Section title="Error Details">
           <div className="text-destructive font-mono text-xs bg-destructive/10 p-3 rounded-lg border border-destructive/20">
@@ -102,27 +96,27 @@ export function LocationEmbeddingsSection({ result, toolName = 'locationEmbeddin
 
   const badgeText =
     latitude !== undefined && longitude !== undefined
-      ? `${pluginName} (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
-      : `${pluginName} Search`
+      ? `Location Embeddings (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
+      : `Location Embeddings Search`
 
   return (
     <div>
       {!pending && data ? (
         <>
           <Section size="sm" className="pt-2 pb-0">
-            <ToolBadge tool={displayToolName}>{badgeText}</ToolBadge>
+            <ToolBadge tool="locationEmbeddingsQuery">{badgeText}</ToolBadge>
           </Section>
 
           {images && images.length > 0 && (
             <Section title="Satellite Thumbnails">
               <SearchResultsImageSection
                 images={images}
-                query={`${pluginName} (${latitude}, ${longitude})`}
+                query={`Location Embeddings (${latitude}, ${longitude})`}
               />
             </Section>
           )}
 
-          <Section title={isLegendGeo ? 'Legend Geo Results' : 'Embeddings Results'}>
+          <Section title="Embeddings Results">
             <div
               className={cn(
                 'overflow-x-auto',

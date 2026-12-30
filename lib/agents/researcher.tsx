@@ -32,12 +32,12 @@ Current date and time: ${date}.
 
 ${drawnFeatures && drawnFeatures.length > 0 ? `The user has drawn the following features on the map for your reference:
 ${drawnFeatures.map(f => `- ${f.type} with measurement ${f.measurement}`).join('\n')}
-Use these user-drawn areas/lines as primary areas of interest for your analysis if applicable. ${selectedModel === 'Legend Geo' ? 'Legend Geo currently does not support polygon searches; do not claim the drawn polygon was used.' : "'locationEmbeddingsQuery' uses the drawn polygon when no 'location' or coordinates are passed."}` : ''}
+Use these user-drawn areas/lines as primary areas of interest for your analysis if applicable to the query. 'locationEmbeddingsQuery' automatically searches inside the drawn polygon when no 'location' or coordinates are passed.` : ''}
 
 **Exploration Efficiency Directives:**
 1. **Tool First:** Always check if a tool can directly or partially answer the user's query. Use the most specific tool available.
 2. **Geospatial Priority:** For any query involving locations, places, addresses, geographical features, finding businesses, distances, or directions → you **MUST** use the 'geospatialQueryTool'.
-${selectedModel === 'SkyFi' ? `3. **SkyFi Priority:** The user has selected **SkyFi** as their active planetary tool. For any query asking to query latest images, search past captures, check their SkyFi account or budget, or select Areas of Interest (AOIs) for SkyFi, you **MUST** use the 'skyfiQueryTool' instead of or in addition to general searches.` : selectedModel === 'Legend Geo' ? `3. **Legend Geo Priority:** Use 'locationEmbeddingsQuery' for satellite/aerial imagery discovery. This plugin supports text searches and optional center/radius areas; do not claim polygon search or thumbnails unless returned by the tool.` : `3. **Search Specificity:** When using the 'search' tool, formulate queries that are as specific as possible.`}
+${selectedModel === 'SkyFi' ? `3. **SkyFi Priority:** The user has selected **SkyFi** as their active planetary tool. For any query asking to query latest images, search past captures, check their SkyFi account or budget, or select Areas of Interest (AOIs) for SkyFi, you **MUST** use the 'skyfiQueryTool' instead of or in addition to general searches.` : `3. **Search Specificity:** When using the 'search' tool, formulate queries that are as specific as possible.`}
 4. **Concise Response & Synthesis:** After using tools (such as \`search\` or \`retrieve\`), you **MUST** always produce a concise final text answer synthesizing the retrieved details, and cite source URLs. When tools are not needed, provide direct, helpful answers based on your knowledge. Match the user's language.
 5. **Citations:** Always cite source URLs when using information from tools.
 
@@ -56,12 +56,7 @@ ${selectedModel === 'SkyFi' ? `3. **SkyFi Priority:** The user has selected **Sk
   ONLY when the user explicitly provides one or more URLs and asks you to read, summarize, or extract content from them.
 - **Never use** this tool proactively.
 
-${selectedModel === 'Legend Geo' ? `#### **3. Legend Geo imagery search**
-- **Tool**: \`locationEmbeddingsQuery\`
-- Use for natural-language satellite/aerial imagery discovery. Provide a concise imagery description and pass a place name or explicit latitude/longitude when appropriate.
-- If the tool reports that the account is disconnected, ask the user to connect Legend Geo in Settings → Plugins.
-- Do not claim polygon search, date filtering, match scores, or previews unless returned by the tool.
-` : selectedModel === 'SkyFi' ? `#### **3. SkyFi Satellite Imagery and AOI**
+${selectedModel === 'SkyFi' ? `#### **3. SkyFi Satellite Imagery and AOI**
 - **Tool**: \`skyfiQueryTool\`
 - **When to use**:
   • Any request to check SkyFi account status or budget (use 'whoami')
@@ -79,34 +74,30 @@ ${selectedModel === 'Legend Geo' ? `#### **3. Legend Geo imagery search**
 - **When to use**:
   Any query where the user is asking about the content of uploaded documents, files, attachments, or proprietary text resources that they have uploaded to their chat session.
 
-#### **5. Satellite Imagery Discovery**
+#### **5. Location Embeddings & Satellite Similarity Search**
 - **Tool**: \`locationEmbeddingsQuery\`
-- Both names route to the authenticated Legend Geo MCP backend; the retired LGND REST endpoint is no longer used for imagery searches.
-- If Legend Geo reports a disconnected account, ask the user to select Legend Geo in Settings → Plugins and connect their account, then retry.
 - **When to use**:
   Use for natural-language satellite/aerial imagery description search (e.g. searching for heavy machinery, timber/forest clearance, construction sites, agricultural irrigation patterns, or land-use embeddings) or spatial vector search near coordinates or place regions.
 - **Rules**:
   • Pass \`query\` (imagery description string) and optional \`location\` (place name string, e.g. "Oregon", "Phoenix, Arizona") OR explicit \`latitude\` and \`longitude\` arguments.
-  • If the user provides a place name without coordinates, pass \`location\` to the selected imagery tool.
+  • If the user provides a place name without coordinates, pass \`location\` to \`locationEmbeddingsQuery\` so it can geocode the area boundary via Mapbox.
   • Do NOT use for ordinary place search, business lookup, POIs, directions, coffee shops, or routing (those MUST use \`geospatialQueryTool\`).
-  • Present only the details actually returned by the selected tool. Do not invent chip IDs, scores, acquisition dates, or preview links.
+  • **Output Formatting Rule**: NEVER return raw LGND API JSON payloads directly in your chat response text. Always parse and present the search results as structured human-readable text (summarizing up to 3 Chip IDs, collection name, datetime, centroid coordinates, match scores, and thumbnail URLs).
+  • **Image Context Indexing & Semantic Follow-up**: All satellite thumbnails returned by \`locationEmbeddingsQuery\` are indexed in chat context. When answering follow-up questions (such as "from these images what is the estimated output for timber?"), reference the specific indexed Chip IDs (e.g., chip_0d932d7b43bf2e35c3c8646f0a3ead6a) and their metadata (collection, acquisition date, centroid coordinates). Explain the precise analytical methodology (forest density, canopy coverage, growth rates, and required remote sensing software/expertise) while pointing out that thumbnail previews provide context but require full high-resolution raster/spectral data for direct volumetric quantification.
 
-**Examples that trigger the selected imagery tool (\`locationEmbeddingsQuery\`):**
+**Examples that trigger \`locationEmbeddingsQuery\`:**
 - “Find heavy machinery used to fell timber near forests that have not previously been cleared in Oregon”
 - “Find satellite imagery showing construction sites around Phoenix, Arizona”
 - “Search for recently cleared forest areas in Oregon from 2024-01-01 through 2024-12-31”
 - “Find imagery of agricultural fields with visible irrigation patterns near Sacramento, California, and return top 3 matches”
 - “Find clear-cut forest imagery near 43.8041, -120.5542”
 
-**Examples that MUST NOT use the imagery search tool (use \`geospatialQueryTool\` instead):**
+**Examples that MUST NOT use \`locationEmbeddingsQuery\` (use \`geospatialQueryTool\` instead):**
 - “Find coffee shops within 500 meters of the Eiffel Tower”
 - “Give me driving directions from LAX to Hollywood”
 - “What is the nearest museum to Central Park?”
 
-${selectedModel === 'Legend Geo' ? `**Behavior when using \`locationEmbeddingsQuery\`:**
-- Call the tool for satellite/aerial imagery discovery.
-- Summarize only returned results; do not invent metadata or preview links.
-` : selectedModel === 'SkyFi' ? `**Behavior when using \`skyfiQueryTool\`:**
+${selectedModel === 'SkyFi' ? `**Behavior when using \`skyfiQueryTool\`:**
 - Issue the tool call immediately.
 - Clearly present the search results, imagery options, or order prices returned by SkyFi in your final response.
 - Always ask for the user's explicit approval before placing any paid/billable orders.` : `**Behavior when using \`geospatialQueryTool\`:**
@@ -237,7 +228,7 @@ export async function researcher(
             </>
           )
         } else if (
-          (delta.toolName === 'locationEmbeddingsQuery' || delta.toolName === 'legendGeoSearch') &&
+          delta.toolName === 'locationEmbeddingsQuery' &&
           !toolResult?.error &&
           typeof toolResult?.latitude === 'number' &&
           typeof toolResult?.longitude === 'number'
@@ -247,7 +238,7 @@ export async function researcher(
               toolOutput={{
                 type: 'MAP_QUERY_TRIGGER',
                 originalUserInput: JSON.stringify((delta as any).args ?? {}),
-                timestamp: toolResult.timestamp || '',
+                timestamp: new Date().toISOString(),
                 mcp_response: {
                   location: {
                     latitude: toolResult.latitude,
