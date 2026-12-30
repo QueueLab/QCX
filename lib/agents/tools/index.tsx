@@ -5,7 +5,7 @@ import { videoSearchTool } from './video-search'
 import { geospatialTool } from './geospatial'
 import { documentRetrieveTool } from './document-retrieve'
 import { skyfiTool } from './skyfi'
-import { locationEmbeddingsTool } from './location-embeddings'
+import { legendGeoSearchTool } from './legend-geo-search'
 import { DrawnFeature } from '@/lib/agents/resolution-search'
 
 import { MapProvider } from '@/lib/store/settings'
@@ -31,13 +31,12 @@ export const getTools = ({ uiStream, fullResponse, mapProvider, selectedModel, d
     documentRetrieve: documentRetrieveTool({
       uiStream,
       fullResponse
-    }),
-    locationEmbeddingsQuery: locationEmbeddingsTool({
-      uiStream,
-      fullResponse,
-      drawnFeatures
     })
   }
+
+  // Keep the established embeddings tool name for existing prompts and saved conversations,
+  // but route it to Legend Geo MCP for every plugin selection. This avoids the retired REST API.
+  tools.locationEmbeddingsQuery = legendGeoSearchTool({ uiStream, drawnFeatures })
 
   if (selectedModel === 'SkyFi') {
     tools.skyfiQueryTool = skyfiTool({

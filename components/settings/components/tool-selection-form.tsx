@@ -22,7 +22,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { startSkyfiConnection, getSkyfiConnectionStatus, disconnectSkyfi } from "@/lib/actions/skyfi";
-import { Earth, Orbit, ShieldCheck, Loader2 } from "lucide-react";
+import { startLegendGeoConnection, getLegendGeoConnectionStatus, disconnectLegendGeo } from "@/lib/actions/legend-geo";
+import { saveSelectedModel } from "@/lib/actions/users";
+import { Earth, Orbit, ShieldCheck, Loader2, Globe2 } from "lucide-react";
 import { useToast } from "@/components/ui/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -47,33 +49,73 @@ const tools = [
     badge: "Satellite",
     badgeVariant: "secondary" as const,
   },
+  {
+    id: "Legend Geo",
+    name: "Legend Geo",
+    description: "Search geospatial imagery through Legend Geo's authenticated MCP server.",
+    icon: Globe2,
+    badge: "MCP",
+    badgeVariant: "secondary" as const,
+  },
 ];
 
 export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
   const selectedModel = form.watch("selectedModel");
   const { toast } = useToast();
   const [skyfiConnected, setSkyfiConnected] = useState(false);
+  const [legendGeoConnected, setLegendGeoConnected] = useState(false);
   const [skyfiBudget, setSkyfiBudget] = useState<string | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
+  const connectLegendGeoAfterSelection = async () => {
+    setIsConnecting(true);
+    try {
+      const saved = await saveSelectedModel("Legend Geo");
+      if (!saved.success) throw new Error(saved.error || "Could not save the Legend Geo plugin selection.");
+      const status = await getLegendGeoConnectionStatus();
+      setLegendGeoConnected(status.connected);
+      if (status.connected) return;
+      const result = await startLegendGeoConnection();
+      if (result.authRequired) {
+        window.location.href = `/sign-in?redirect_url=${encodeURIComponent(window.location.href)}`;
+        return;
+      }
+      if (result.error) throw new Error(result.error);
+      if (result.url) window.location.href = result.url;
+    } catch (error: any) {
+      toast({ title: "Legend Geo Connection Error", description: error.message || "Could not connect to Legend Geo.", variant: "destructive" });
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
   useEffect(() => {
+    let cancelled = false;
     async function loadStatus() {
-      if (selectedModel === "SkyFi") {
+      if (selectedModel === "SkyFi" || selectedModel === "Legend Geo") {
         setLoadingStatus(true);
         try {
-          const status = await getSkyfiConnectionStatus();
-          setSkyfiConnected(status.connected);
-          setSkyfiBudget(status.budget || null);
+          if (selectedModel === "SkyFi") {
+            const status = await getSkyfiConnectionStatus();
+            if (cancelled) return;
+            setSkyfiConnected(status.connected);
+            setSkyfiBudget(status.budget || null);
+          } else {
+            const status = await getLegendGeoConnectionStatus();
+            if (cancelled) return;
+            setLegendGeoConnected(status.connected);
+          }
         } catch (err) {
-          console.error("Failed to load SkyFi connection status:", err);
+          console.error("Failed to load plugin connection status:", err);
         } finally {
-          setLoadingStatus(false);
+          if (!cancelled) setLoadingStatus(false);
         }
       }
     }
     loadStatus();
+    return () => { cancelled = true; };
   }, [selectedModel]);
 
   return (
@@ -86,7 +128,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
             <FormLabel className="text-base font-semibold">Planetary Plugin</FormLabel>
             <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
               <span className="text-sm text-muted-foreground whitespace-nowrap">Quick Select:</span>
-              <Select onValueChange={field.onChange} value={field.value}>
+              <Select onValueChange={(value) => { field.onChange(value); if (value === "Legend Geo") void connectLegendGeoAfterSelection(); }} value={field.value}>
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Select plugin" />
                 </SelectTrigger>
@@ -108,7 +150,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
           </div>
           <FormControl>
             <RadioGroup
-              onValueChange={field.onChange}
+              onValueChange={(value) => { field.onChange(value); if (value === "Legend Geo") void connectLegendGeoAfterSelection(); }}
               value={field.value}
               className="space-y-3"
             >
@@ -155,16 +197,68 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
           </FormDescription>
           <FormMessage />
 
+          {selectedModel === "Legend Geo" && (
+            <Card className="mt-4 border-2 border-primary/20 bg-muted/20">
+              <CardContent className="p-4 space-y-4">
+                <div className="flex items-center gap-2 text-primary font-semibold">
+                  <Globe2 className="h-5 w-5" />
+                  <h4>Legend Geo Connection</h4>
+                </div>
+                {loadingStatus ? (
+                  <div className="flex items-center gap-2 text-muted-foreground text-sm py-2">
+                    <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> Checking MCP authorization...
+                  </div>
+                ) : legendGeoConnected ? (
+                  <div className="flex items-center gap-4 p-4 border rounded-xl bg-emerald-500/10 border-emerald-500/20">
+                    <ShieldCheck className="h-8 w-8 text-emerald-600" />
+                    <p className="flex-1 text-sm">Legend Geo is connected for your account.</p>
+                    <Button type="button" variant="destructive" size="sm" disabled={isDisconnecting} onClick={async () => {
+                      setIsDisconnecting(true);
+                      try {
+                        const result = await disconnectLegendGeo();
+                        if (!result.success) throw new Error("Could not disconnect Legend Geo.");
+                        setLegendGeoConnected(false);
+                      } catch (error: any) {
+                        toast({ title: "Disconnection Error", description: error.message, variant: "destructive" });
+                      } finally { setIsDisconnecting(false); }
+                    }}>Disconnect</Button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">Authorize QCX to use your Legend Geo account. Authentication is handled by Legend Geo via MCP OAuth; QCX stores your tokens encrypted for your account.</p>
+                    <Button type="button" disabled={isConnecting} onClick={async () => {
+                      setIsConnecting(true);
+                      try {
+                        const result = await startLegendGeoConnection();
+                        if (result.authRequired) {
+                          window.location.href = `/sign-in?redirect_url=${encodeURIComponent(window.location.href)}`;
+                          return;
+                        }
+                        if (result.error) throw new Error(result.error);
+                        if (result.url) window.location.href = result.url;
+                      } catch (error: any) {
+                        toast({ title: "Connection Error", description: error.message || "Could not connect to Legend Geo.", variant: "destructive" });
+                        setIsConnecting(false);
+                      }
+                    }}>
+                      {isConnecting ? <><Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />Connecting...</> : "Connect Legend Geo"}
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {selectedModel === "SkyFi" && (
             <Card className="mt-4 border-2 border-primary/20 bg-muted/20">
               <CardContent className="p-4 space-y-4">
                 <div className="flex items-center gap-2 text-primary font-semibold">
-                  <Orbit className="h-5 w-5 animate-pulse" />
+                  <Orbit className="h-5 w-5 motion-safe:animate-pulse" />
                   <h4>SkyFi Account Connection</h4>
                 </div>
                 {loadingStatus ? (
                   <div className="flex items-center gap-2 text-muted-foreground text-sm py-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                     Checking SkyFi connection status...
                   </div>
                 ) : skyfiConnected ? (
@@ -213,7 +307,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
                       >
                         {isDisconnecting ? (
                           <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />
                             Disconnecting...
                           </>
                         ) : (
@@ -257,7 +351,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
                     >
                       {isConnecting ? (
                         <>
-                          <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                          <Loader2 className="h-5 w-5 motion-safe:animate-spin mr-2" />
                           <span>Initiating OAuth...</span>
                         </>
                       ) : (

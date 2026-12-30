@@ -130,6 +130,21 @@ export const documentChunks = pgTable('document_chunks', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const legendGeoOAuthTokens = pgTable('legend_geo_oauth_tokens', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
+  clerkUserId: text('clerk_user_id').notNull(),
+  generation: text('generation').notNull(),
+  tokens: text('tokens'),
+  codeVerifier: text('code_verifier'),
+  state: text('state'),
+  clientInformation: text('client_information'),
+  clientRedirectUri: text('client_redirect_uri'),
+  discoveryState: jsonb('discovery_state'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const skyfiOAuthTokens = pgTable('skyfi_oauth_tokens', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
@@ -159,6 +174,14 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   promptGenerationJobs: many(promptGenerationJobs),
   documents: many(documents),
   skyfiOAuthToken: one(skyfiOAuthTokens),
+  legendGeoOAuthToken: one(legendGeoOAuthTokens),
+}));
+
+export const legendGeoOAuthTokensRelations = relations(legendGeoOAuthTokens, ({ one }) => ({
+  user: one(users, {
+    fields: [legendGeoOAuthTokens.userId],
+    references: [users.id],
+  }),
 }));
 
 export const skyfiOAuthTokensRelations = relations(skyfiOAuthTokens, ({ one }) => ({

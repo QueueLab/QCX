@@ -991,9 +991,22 @@ export const getUIStateFromAIState = (aiState: AIState): UIState => {
                   isCollapsed: isCollapsed.value
                 }
               case 'locationEmbeddingsQuery':
+              case 'legendGeoSearch':
                 return {
                   id,
-                  component: <LocationEmbeddingsSection result={searchResults.value} />,
+                  component: (
+                    <>
+                      <LocationEmbeddingsSection result={searchResults.value} toolName={name === 'legendGeoSearch' ? 'legendGeoSearch' : 'locationEmbeddingsQuery'} />
+                      {!toolOutput.error && typeof toolOutput.latitude === 'number' && typeof toolOutput.longitude === 'number' && (
+                        <MapQueryHandler toolOutput={{
+                          type: 'MAP_QUERY_TRIGGER',
+                          originalUserInput: JSON.stringify(toolOutput.query || ''),
+                          timestamp: typeof toolOutput.timestamp === 'string' ? toolOutput.timestamp : '',
+                          mcp_response: { location: { latitude: toolOutput.latitude, longitude: toolOutput.longitude, place_name: toolOutput.location } }
+                        }} />
+                      )}
+                    </>
+                  ),
                   isCollapsed: isCollapsed.value
                 }
               case 'search':
