@@ -243,7 +243,7 @@ export const ReportTemplate: React.FC<ReportTemplateProps> = ({
                               <p className="truncate text-[#003366] font-black">#{i + 1} {chip.chip_id || 'Chip'}</p>
                               <p className="text-slate-500">Collection: {chip.collection || 'N/A'}</p>
                               <p className="text-slate-500">Date: {chip.datetime || 'N/A'}</p>
-                              <p className="text-emerald-600 font-black">Score: {chip.score || 'N/A'}</p>
+                              <p className="text-emerald-600 font-black">Score: {chip.score ?? 'N/A'}</p>
                             </div>
                           </div>
                         )

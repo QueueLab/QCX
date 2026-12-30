@@ -46,30 +46,34 @@
 - **Deterministic Idempotency Keys**: Utilizes a stable derivation pattern (`stableIdempotencyKey`) based on User ID, AOI, query parameters, and order IDs to ensure duplicate transactions are rejected by SkyFi endpoints.
 
 ### 4. Legend Geo MCP Plugin
+
 - **User-authorized MCP OAuth**: Users select Legend Geo in Settings → Plugins and authorize their own account through Legend Geo's MCP OAuth flow. OAuth tokens and dynamic client metadata are encrypted at rest and stored per QCX user.
 - **MCP search**: The plugin calls the documented `search_place_find` tool through the official TypeScript MCP SDK. Set `LGND_GEO_INDEX` to an index enabled for this deployment.
 - **Current capability boundary**: The documented search contract supports text plus an optional center/radius. Polygon search and preview metadata are not assumed; the plugin does not claim those capabilities until verified against an authorized Legend Geo account.
 - **OAuth callback**: Configure `NEXT_PUBLIC_APP_URL` to the public QCX origin so it matches the registered MCP OAuth redirect URI (`/api/legend-geo/callback`).
 
 ### 5. AlphaEarth Foundations Satellite Embeddings API
+
 - **High-Dimensional Temporal Embeddings**: Access Google’s AlphaEarth Foundations satellite dataset stored in Google Cloud Storage (GCS). Retrieve a 64-dimensional temporal embedding representing a full year of multi-sensor satellite observations for any coordinate (10×10m resolution) from 2017 to 2024.
 - **Cloud-Optimized GeoTIFF (COG) Indexing**: Leverages an `aef_index.csv` local index file to map geographic coordinates to specific target GCS COG files.
 - **UTM Projection & Range Requests**: Performs WGS84 to UTM cartographic projection via `proj4`. Generates temporary signed URLs for "requester pays" GCS buckets, then initiates highly targeted GCS range requests using the `geotiff` library to fetch *only* the single required pixel, bypassing massive file downloads.
 - **Dequantization**: Automatically converts raw 8-bit integer quantities from range requests into floats scaled between -1 and 1.
 
 ### 6. Dual-Write Consistency & Access Control
+
 - **Clerk-Supabase Auth Synchronization**: Combines Clerk's Native Third-Party Auth with Supabase JWT validation via JSON Web Key Sets (JWKS). This bypasses shared JWT secrets and simplifies security.
 - **Dual-Database Writes**: Syncs user profile metadata (names, emails, avatars, custom system prompts, and business domains) between the application's primary Drizzle PostgreSQL database and the QCX-BACKEND Supabase database via edge functions and RPC triggers.
 - **Granular Row-Level Security (RLS)**: Enforces strict data access boundaries on 8 core tables (`users`, `chats`, `messages`, `calendar_notes`, `chat_participants`, `locations`, `system_prompts`, `visualizations`) ensuring users only view or modify records they own.
 - **Resilient Multi-User state synchronization**: Handles individual message ownership, deduplicates concurrent writes deterministically, and supports real-time updates via Supabase Realtime subscriptions.
 
 ### 7. Performance & UX Optimizations
+
 - **UI Batching & Caching**: Batches streamed agent updates to prevent excessive layout re-renders. Query suggestor includes result caching (5-minute TTL, 50 entries max) and update throttling (200ms) to accelerate response times.
 - **React Memoization**: Wraps parent components (e.g., `Copilot`, `SearchRelated`) in `React.memo` with custom comparison and memoizes handlers and values using `useCallback` and `useMemo`.
 - **Debounced Updates**: Debounces Next.js router refreshes (300ms delay) and Mapbox drawing context updates (500ms delay) to prevent full-page re-mounts.
 - **Interactive Components**: Features high-fidelity UX elements such as a comparative slider for imagery, an dynamic carousel for multi-resolution images, and a loading screen bypass for headless automated testing.
 
-### 7. Google Cloud Build CI/CD & Production Containerization
+### 8. Google Cloud Build CI/CD & Production Containerization
 - **Multi-Stage Build Pipeline**: Utilizes an optimized Dockerfile separating dependencies, the Next.js standalone builder, and a production runner that minimizes image sizes from 1.5GB to under 300MB.
 - **Privilege Separation**: Executes the container process under a dedicated non-root user (`nextjs:nodejs` UID 1001) for robust cloud execution environments.
 - **Automated Cloud Build Deployments**: Configured with `cloudbuild.yaml` for automatic image building, caching, and gradual traffic rollouts on Google Cloud Run.

@@ -1001,7 +1001,7 @@ export const getUIStateFromAIState = (aiState: AIState): UIState => {
                         <MapQueryHandler toolOutput={{
                           type: 'MAP_QUERY_TRIGGER',
                           originalUserInput: JSON.stringify(toolOutput.query || ''),
-                          timestamp: new Date().toISOString(),
+                          timestamp: typeof toolOutput.timestamp === 'string' ? toolOutput.timestamp : '',
                           mcp_response: { location: { latitude: toolOutput.latitude, longitude: toolOutput.longitude, place_name: toolOutput.location } }
                         }} />
                       )}

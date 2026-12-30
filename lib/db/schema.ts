@@ -133,10 +133,12 @@ export const documentChunks = pgTable('document_chunks', {
 export const legendGeoOAuthTokens = pgTable('legend_geo_oauth_tokens', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
+  generation: text('generation').notNull(),
   tokens: text('tokens'),
   codeVerifier: text('code_verifier'),
   state: text('state'),
   clientInformation: text('client_information'),
+  clientRedirectUri: text('client_redirect_uri'),
   discoveryState: jsonb('discovery_state'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

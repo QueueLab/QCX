@@ -38,7 +38,8 @@ export function parseLegendGeoResult(structuredContent: unknown, contentText: st
       const coords = Array.isArray(point?.coordinates) ? point.coordinates : null
       const lon = coords?.[0]
       const lat = coords?.[1]
-      const centroid = typeof lon === 'number' && Number.isFinite(lon) && typeof lat === 'number' && Number.isFinite(lat)
+      const centroid = typeof lon === 'number' && Number.isFinite(lon) && lon >= -180 && lon <= 180 &&
+        typeof lat === 'number' && Number.isFinite(lat) && lat >= -90 && lat <= 90
         ? { type: 'Point', coordinates: [lon, lat] as [number, number] }
         : null
       const chipId = asText(item.chip_id) || asText(item.chipId) || asText(item.id) || `Result ${index + 1}`

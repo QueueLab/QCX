@@ -69,26 +69,30 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     async function loadStatus() {
       if (selectedModel === "SkyFi" || selectedModel === "Legend Geo") {
         setLoadingStatus(true);
         try {
           if (selectedModel === "SkyFi") {
             const status = await getSkyfiConnectionStatus();
+            if (cancelled) return;
             setSkyfiConnected(status.connected);
             setSkyfiBudget(status.budget || null);
           } else {
             const status = await getLegendGeoConnectionStatus();
+            if (cancelled) return;
             setLegendGeoConnected(status.connected);
           }
         } catch (err) {
           console.error("Failed to load plugin connection status:", err);
         } finally {
-          setLoadingStatus(false);
+          if (!cancelled) setLoadingStatus(false);
         }
       }
     }
     loadStatus();
+    return () => { cancelled = true; };
   }, [selectedModel]);
 
   return (
@@ -179,7 +183,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
                 </div>
                 {loadingStatus ? (
                   <div className="flex items-center gap-2 text-muted-foreground text-sm py-2">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Checking MCP authorization...
+                    <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> Checking MCP authorization...
                   </div>
                 ) : legendGeoConnected ? (
                   <div className="flex items-center gap-4 p-4 border rounded-xl bg-emerald-500/10 border-emerald-500/20">
@@ -214,7 +218,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
                         setIsConnecting(false);
                       }
                     }}>
-                      {isConnecting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connecting...</> : "Connect Legend Geo"}
+                      {isConnecting ? <><Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />Connecting...</> : "Connect Legend Geo"}
                     </Button>
                   </div>
                 )}
@@ -226,12 +230,12 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
             <Card className="mt-4 border-2 border-primary/20 bg-muted/20">
               <CardContent className="p-4 space-y-4">
                 <div className="flex items-center gap-2 text-primary font-semibold">
-                  <Orbit className="h-5 w-5 animate-pulse" />
+                  <Orbit className="h-5 w-5 motion-safe:animate-pulse" />
                   <h4>SkyFi Account Connection</h4>
                 </div>
                 {loadingStatus ? (
                   <div className="flex items-center gap-2 text-muted-foreground text-sm py-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                     Checking SkyFi connection status...
                   </div>
                 ) : skyfiConnected ? (
@@ -280,7 +284,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
                       >
                         {isDisconnecting ? (
                           <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />
                             Disconnecting...
                           </>
                         ) : (
@@ -324,7 +328,7 @@ export function ToolSelectionForm({ form }: ToolSelectionFormProps) {
                     >
                       {isConnecting ? (
                         <>
-                          <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                          <Loader2 className="h-5 w-5 motion-safe:animate-spin mr-2" />
                           <span>Initiating OAuth...</span>
                         </>
                       ) : (

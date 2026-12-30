@@ -22,8 +22,11 @@ export async function startLegendGeoConnection(): Promise<{ url?: string; error?
   if (!userId) return { authRequired: true, error: 'Please sign in to connect Legend Geo.' }
 
   try {
-    const provider = new LegendGeoOAuthProvider(userId, await getRedirectUri())
-    await provider.saveState(randomBytes(32).toString('base64url'))
+    const provider = new LegendGeoOAuthProvider(userId, await getRedirectUri(), true)
+    await provider.beginAuthorization(
+      randomBytes(32).toString('base64url'),
+      randomBytes(24).toString('base64url')
+    )
     const result = await auth(provider, { serverUrl: MCP_URL })
     if (result === 'AUTHORIZED') return { url: '/settings?legend_geo_connected=1' }
     const url = provider.getAuthorizationUrl()

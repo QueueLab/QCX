@@ -245,7 +245,7 @@ export async function researcher(
               toolOutput={{
                 type: 'MAP_QUERY_TRIGGER',
                 originalUserInput: JSON.stringify((delta as any).args ?? {}),
-                timestamp: new Date().toISOString(),
+                timestamp: toolResult.timestamp || '',
                 mcp_response: {
                   location: {
                     latitude: toolResult.latitude,

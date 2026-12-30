@@ -21,7 +21,8 @@ export async function GET(request: NextRequest) {
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || new URL(request.url).origin
     const redirectUri = `${appUrl}/api/legend-geo/callback`
-    const provider = new LegendGeoOAuthProvider(userId, redirectUri)
+    const provider = new LegendGeoOAuthProvider(userId, redirectUri, true)
+    if (!await provider.initialize()) return NextResponse.json({ error: 'No pending Legend Geo authorization.' }, { status: 400 })
     if (state !== await provider.state()) return NextResponse.json({ error: 'OAuth state validation failed.' }, { status: 400 })
 
     await auth(provider, { serverUrl: MCP_URL, authorizationCode: code })

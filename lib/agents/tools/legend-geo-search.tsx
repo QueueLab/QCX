@@ -10,6 +10,22 @@ import { createDeadlineSignal } from '@/lib/utils/with-timeout'
 import { headers } from 'next/headers'
 import type { ToolProps } from '.'
 import type { z } from 'zod'
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
+
+const createDeadlineFetch = (deadlineSignal: AbortSignal): FetchLike => async (input, init) => {
+  const controller = new AbortController()
+  const signals = [init?.signal, deadlineSignal].filter((signal): signal is AbortSignal => Boolean(signal))
+  const abort = () => controller.abort()
+  for (const signal of signals) {
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+  }
+  try {
+    return await fetch(input, { ...init, signal: controller.signal })
+  } finally {
+    for (const signal of signals) signal.removeEventListener('abort', abort)
+  }
+}
 
 const getCallbackUrl = async () => {
   const configuredUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '')
@@ -64,10 +80,18 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
     if ((centerLat === undefined) !== (centerLon === undefined)) return finishError('Provide both latitude and longitude, or neither.')
 
     const provider = new LegendGeoOAuthProvider(userId, await getCallbackUrl())
+    if (!await provider.initialize() || !(await provider.tokens())?.access_token) {
+      return finishError('Connect your Legend Geo account in Settings → Plugins before searching.')
+    }
     const client = new Client({ name: 'QCX Legend Geo Plugin', version: '1.0.0' })
+    const deadlineController = new AbortController()
+    const deadlineTimer = setTimeout(() => {
+      deadlineController.abort()
+      void client.close().catch(() => undefined)
+    }, 30_000)
     const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
       authProvider: provider,
-      requestInit: { signal: createDeadlineSignal(30_000) }
+      fetch: createDeadlineFetch(deadlineController.signal)
     })
 
     try {
@@ -77,7 +101,7 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
         : undefined
       const args: Record<string, unknown> = { index: process.env.LGND_GEO_INDEX, text: query }
       if (area) args.area = area
-      const result = await client.callTool({ name: 'search_place_find', arguments: args }, undefined, { signal: createDeadlineSignal(30_000) })
+      const result = await client.callTool({ name: 'search_place_find', arguments: args }, undefined, { signal: deadlineController.signal })
       if (result.isError) return finishError('Legend Geo returned an error for this search.')
 
       const content: any[] = Array.isArray(result.content) ? result.content : []
@@ -92,6 +116,7 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
       const payload = {
         query,
         location,
+        timestamp: new Date().toISOString(),
         latitude: resultLatitude,
         longitude: resultLongitude,
         top_k,
@@ -108,6 +133,7 @@ export const legendGeoSearchTool = ({ uiStream, drawnFeatures }: Pick<ToolProps,
       console.error('[LegendGeoSearch] MCP search failed:', error)
       return finishError('Legend Geo search failed. Check that your account is connected and try again.')
     } finally {
+      clearTimeout(deadlineTimer)
       await client.close().catch(() => undefined)
     }
   }

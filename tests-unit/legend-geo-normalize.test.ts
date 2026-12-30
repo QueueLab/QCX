@@ -24,6 +24,15 @@ describe('Legend Geo result normalization', () => {
     expect(parseLegendGeoResult(undefined, 'No matching imagery').formattedResult).toBe('No matching imagery')
   })
 
+  it('rejects out-of-range centroids but preserves valid zero coordinates', () => {
+    const result = parseLegendGeoResult([
+      { id: 'bad', centroid: { type: 'Point', coordinates: [0, 91] } },
+      { id: 'zero', centroid: { type: 'Point', coordinates: [0, 0] } }
+    ], '')
+    expect(result.results[0]?.centroid).toBeNull()
+    expect(result.results[1]?.centroid?.coordinates).toEqual([0, 0])
+  })
+
   it('ignores malformed rows and caps results to three', () => {
     const result = parseLegendGeoResult([null, { id: 'one' }, { id: 'two' }, { id: 'three' }, { id: 'four' }], '', 9)
     expect(result.results.map(item => item.chip_id)).toEqual(['one', 'two', 'three'])
